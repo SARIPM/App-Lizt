@@ -1,11 +1,18 @@
 const express = require('express');
+const fs = require('fs');
 const http = require('http');
+const path = require('path');
 const WebSocket = require('ws');
 
 const app = express();
 const PORT = Number(process.env.PORT || 8080);
 const MAX_TEXT_LENGTH = Number(process.env.MAX_TEXT_LENGTH || 1000);
 const MAX_HISTORY_PER_ROOM = Number(process.env.MAX_HISTORY_PER_ROOM || 100);
+const HISTORY_FILE_PATH =
+  process.env.HISTORY_FILE_PATH || path.join(__dirname, 'data', 'history.json');
+
+const RATE_LIMIT_WINDOW_MS = Number(process.env.RATE_LIMIT_WINDOW_MS || 5000);
+const RATE_LIMIT_MAX_MESSAGES = Number(process.env.RATE_LIMIT_MAX_MESSAGES || 8);
 
 const ALLOWED_ROOMS = (process.env.ALLOWED_ROOMS || 'umum,tim-kerja,bantuan')
   .split(',')
@@ -22,6 +29,10 @@ for (const room of ALLOWED_ROOMS) {
   roomHistory.set(room, []);
 }
 
+let saveTimer = null;
+let isSaving = false;
+let pendingSave = false;
+
 function getRoomHistory(room) {
   if (!roomHistory.has(room)) {
     roomHistory.set(room, []);
@@ -35,6 +46,63 @@ function appendRoomHistory(room, message) {
   if (list.length > MAX_HISTORY_PER_ROOM) {
     list.splice(0, list.length - MAX_HISTORY_PER_ROOM);
   }
+  scheduleSaveHistory();
+}
+
+function loadHistoryFromDisk() {
+  try {
+    if (!fs.existsSync(HISTORY_FILE_PATH)) return;
+    const raw = fs.readFileSync(HISTORY_FILE_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return;
+
+    for (const [room, msgs] of Object.entries(parsed)) {
+      if (!Array.isArray(msgs)) continue;
+      if (!ALLOWED_ROOMS.includes(room)) continue;
+      roomHistory.set(room, msgs.slice(-MAX_HISTORY_PER_ROOM));
+    }
+    console.log(`Loaded history from ${HISTORY_FILE_PATH}`);
+  } catch (err) {
+    console.warn('Failed to load history file:', err.message);
+  }
+}
+
+function writeHistoryAtomic() {
+  if (isSaving) {
+    pendingSave = true;
+    return;
+  }
+  isSaving = true;
+
+  try {
+    const dir = path.dirname(HISTORY_FILE_PATH);
+    fs.mkdirSync(dir, { recursive: true });
+
+    const payload = {};
+    for (const room of ALLOWED_ROOMS) {
+      payload[room] = getRoomHistory(room).slice(-MAX_HISTORY_PER_ROOM);
+    }
+
+    const tmpPath = `${HISTORY_FILE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8');
+    fs.renameSync(tmpPath, HISTORY_FILE_PATH);
+  } catch (err) {
+    console.warn('Failed to persist history file:', err.message);
+  } finally {
+    isSaving = false;
+    if (pendingSave) {
+      pendingSave = false;
+      writeHistoryAtomic();
+    }
+  }
+}
+
+function scheduleSaveHistory() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    writeHistoryAtomic();
+  }, 400);
 }
 
 function safeJsonParse(raw) {
@@ -86,6 +154,19 @@ function sanitizeReplyTo(replyTo) {
   return { id, sender, text };
 }
 
+function checkRateLimit(ws) {
+  const now = Date.now();
+  if (!Array.isArray(ws.msgTimestamps)) {
+    ws.msgTimestamps = [];
+  }
+  ws.msgTimestamps = ws.msgTimestamps.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+  if (ws.msgTimestamps.length >= RATE_LIMIT_MAX_MESSAGES) {
+    return false;
+  }
+  ws.msgTimestamps.push(now);
+  return true;
+}
+
 app.use((_req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   next();
@@ -96,6 +177,7 @@ app.get('/health', (_req, res) => {
     ok: true,
     uptime: process.uptime(),
     rooms: ALLOWED_ROOMS,
+    persistence: HISTORY_FILE_PATH,
   });
 });
 
@@ -110,6 +192,8 @@ app.get('/history/:room', (req, res) => {
     messages: getRoomHistory(room),
   });
 });
+
+loadHistoryFromDisk();
 
 const server = http.createServer(app);
 const wss = new WebSocket.Server({
@@ -127,6 +211,7 @@ wss.on('connection', (ws) => {
   ws.isAlive = true;
   ws.room = ALLOWED_ROOMS[0] || 'umum';
   ws.sender = 'Pengguna';
+  ws.msgTimestamps = [];
 
   ws.on('pong', () => {
     ws.isAlive = true;
@@ -157,12 +242,17 @@ wss.on('connection', (ws) => {
       }
 
       if (prevRoom && prevRoom !== targetRoom) {
-        broadcastToRoom(wss, prevRoom, {
-          type: 'typing',
-          room: prevRoom,
-          sender: ws.sender,
-          isTyping: false,
-        }, ws);
+        broadcastToRoom(
+          wss,
+          prevRoom,
+          {
+            type: 'typing',
+            room: prevRoom,
+            sender: ws.sender,
+            isTyping: false,
+          },
+          ws
+        );
       }
 
       ws.send(
@@ -196,6 +286,7 @@ wss.on('connection', (ws) => {
     if (data.type === 'clear_history') {
       const targetRoom = ALLOWED_ROOMS.includes(data.room) ? data.room : ws.room;
       roomHistory.set(targetRoom, []);
+      scheduleSaveHistory();
       broadcastToRoom(wss, targetRoom, {
         type: 'history_cleared',
         room: targetRoom,
@@ -204,6 +295,19 @@ wss.on('connection', (ws) => {
     }
 
     if (data.type === 'chat') {
+      if (!checkRateLimit(ws)) {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(
+            JSON.stringify({
+              type: 'error',
+              code: 'RATE_LIMITED',
+              message: 'Terlalu banyak pesan. Tunggu beberapa detik lalu coba lagi.',
+            })
+          );
+        }
+        return;
+      }
+
       const text = String(data.text || '').trim();
       if (!text || text.length > MAX_TEXT_LENGTH) return;
 
@@ -228,7 +332,6 @@ wss.on('connection', (ws) => {
       appendRoomHistory(ws.room, payload);
       broadcastToRoom(wss, ws.room, payload);
 
-      // Hentikan indikator mengetik pengirim setelah pesan terkirim
       broadcastToRoom(
         wss,
         ws.room,
@@ -255,12 +358,17 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
-    broadcastToRoom(wss, ws.room, {
-      type: 'typing',
-      room: ws.room,
-      sender: ws.sender,
-      isTyping: false,
-    }, ws);
+    broadcastToRoom(
+      wss,
+      ws.room,
+      {
+        type: 'typing',
+        room: ws.room,
+        sender: ws.sender,
+        isTyping: false,
+      },
+      ws
+    );
     broadcastRoomCounts(wss);
   });
 });
@@ -276,6 +384,11 @@ const heartbeat = setInterval(() => {
 wss.on('close', () => clearInterval(heartbeat));
 
 function shutdown() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  writeHistoryAtomic();
   clearInterval(heartbeat);
   wss.clients.forEach((client) => client.terminate());
   server.close(() => process.exit(0));
