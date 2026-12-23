@@ -16,6 +16,7 @@
       --bubble-in: #1f2937;
       --border: #334155;
       --ok: #22c55e;
+      --warn: #eab308;
     }
 
     * {
@@ -151,6 +152,20 @@
     .header-meta {
       font-size: 0.85rem;
       color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .outbox-badge {
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(234, 179, 8, 0.16);
+      color: var(--warn);
+      border: 1px solid rgba(234, 179, 8, 0.4);
+      font-weight: 600;
     }
 
     .ws-bar {
@@ -193,11 +208,18 @@
 
     .msg-meta {
       font-size: 0.75rem;
-      opacity: 0.8;
+      opacity: 0.82;
       margin-bottom: 4px;
       display: flex;
       justify-content: space-between;
       gap: 12px;
+    }
+
+    .msg-state {
+      font-size: 0.72rem;
+      margin-top: 5px;
+      opacity: 0.85;
+      text-align: right;
     }
 
     form {
@@ -261,6 +283,7 @@
       <div class="rooms" id="roomList"></div>
     </div>
 
+    <button class="secondary" id="flushOutboxBtn" type="button">Kirim ulang antrean</button>
     <button class="secondary" id="clearRoomBtn" type="button">Hapus riwayat room</button>
   </aside>
 
@@ -270,7 +293,10 @@
         <button class="secondary toggle-aside" id="toggleSidebarBtn" type="button">Menu</button>
         <div>
           <div id="roomTitle" style="font-weight:700;"># umum</div>
-          <div class="header-meta" id="connStatus">Mode Lokal (BroadcastChannel + localStorage)</div>
+          <div class="header-meta">
+            <span id="connStatus">Mode Lokal (BroadcastChannel + localStorage)</span>
+            <span class="outbox-badge" id="outboxBadge" hidden>0 antrean</span>
+          </div>
         </div>
       </div>
 
@@ -292,9 +318,22 @@
     const ROOMS = ["umum", "tim-kerja", "bantuan"];
     const STORAGE_KEY = "ruangchat_state_v1";
 
+    const RECONNECT_BASE_MS = 1000;
+    const RECONNECT_MAX_MS = 30000;
+    const ACK_RETRY_MS = 5000;
+
     const state = loadState();
     let channel = null;
     let socket = null;
+
+    let reconnectTimer = null;
+    let reconnectCountdownTimer = null;
+    let reconnectAttempts = 0;
+    let manualDisconnect = false;
+    let isFlushingOutbox = false;
+
+    const inFlightIds = new Set();
+    const ackRetryTimers = new Map();
 
     const el = {
       sidebar: document.getElementById("sidebar"),
@@ -305,11 +344,13 @@
       messages: document.getElementById("messages"),
       chatForm: document.getElementById("chatForm"),
       messageInput: document.getElementById("messageInput"),
+      flushOutboxBtn: document.getElementById("flushOutboxBtn"),
       clearRoomBtn: document.getElementById("clearRoomBtn"),
       wsUrlInput: document.getElementById("wsUrlInput"),
       connectWsBtn: document.getElementById("connectWsBtn"),
       connStatus: document.getElementById("connStatus"),
       connDot: document.getElementById("connDot"),
+      outboxBadge: document.getElementById("outboxBadge"),
     };
 
     function loadState() {
@@ -320,6 +361,7 @@
           activeRoom: ROOMS.includes(raw.activeRoom) ? raw.activeRoom : "umum",
           wsUrl: raw.wsUrl || "",
           messages: raw.messages || { umum: [], "tim-kerja": [], bantuan: [] },
+          outbox: Array.isArray(raw.outbox) ? raw.outbox : [],
         };
       } catch {
         return {
@@ -327,12 +369,20 @@
           activeRoom: "umum",
           wsUrl: "",
           messages: { umum: [], "tim-kerja": [], bantuan: [] },
+          outbox: [],
         };
       }
     }
 
     function saveState() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      renderOutboxBadge();
+    }
+
+    function renderOutboxBadge() {
+      const count = state.outbox.length;
+      el.outboxBadge.hidden = count === 0;
+      el.outboxBadge.textContent = `${count} antrean`;
     }
 
     function formatTime(ts) {
@@ -342,9 +392,118 @@
       });
     }
 
+    function clearReconnectTimers() {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (reconnectCountdownTimer) {
+        clearInterval(reconnectCountdownTimer);
+        reconnectCountdownTimer = null;
+      }
+    }
+
+    function clearAckRetryTimers() {
+      for (const timer of ackRetryTimers.values()) {
+        clearTimeout(timer);
+      }
+      ackRetryTimers.clear();
+      inFlightIds.clear();
+    }
+
+    function computeBackoffMs(attempt) {
+      const exp = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(2, Math.max(0, attempt - 1)));
+      const jitter = Math.floor(Math.random() * 400);
+      return exp + jitter;
+    }
+
+    function scheduleReconnect(url) {
+      if (manualDisconnect || !url) return;
+      clearReconnectTimers();
+
+      reconnectAttempts += 1;
+      const delayMs = computeBackoffMs(reconnectAttempts);
+      const targetTime = Date.now() + delayMs;
+
+      const updateCountdownText = () => {
+        const remainingSec = Math.max(0, Math.ceil((targetTime - Date.now()) / 1000));
+        el.connStatus.textContent = `WS terputus — reconnect #${reconnectAttempts} dalam ${remainingSec}d`;
+      };
+
+      el.connDot.style.background = "#eab308";
+      updateCountdownText();
+
+      reconnectCountdownTimer = setInterval(updateCountdownText, 250);
+      reconnectTimer = setTimeout(() => {
+        clearReconnectTimers();
+        if (!manualDisconnect && state.wsUrl === url) {
+          connectWebSocket(url, { fromReconnect: true });
+        }
+      }, delayMs);
+    }
+
     function sendJoinRoom(room) {
       if (socket && socket.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify({ type: "join", room }));
+      }
+    }
+
+    function enqueueOutbox(payload) {
+      const exists = state.outbox.some((item) => item.id === payload.id);
+      if (!exists) {
+        state.outbox.push(payload);
+        saveState();
+      }
+    }
+
+    function confirmOutboxAck(id) {
+      if (ackRetryTimers.has(id)) {
+        clearTimeout(ackRetryTimers.get(id));
+        ackRetryTimers.delete(id);
+      }
+      inFlightIds.delete(id);
+
+      const before = state.outbox.length;
+      state.outbox = state.outbox.filter((item) => item.id !== id);
+      if (state.outbox.length !== before) {
+        saveState();
+        renderMessages();
+      }
+    }
+
+    function sendPayloadWithAck(payload) {
+      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+      if (inFlightIds.has(payload.id)) return true;
+
+      inFlightIds.add(payload.id);
+      socket.send(JSON.stringify({ type: "chat", payload }));
+
+      const timer = setTimeout(() => {
+        inFlightIds.delete(payload.id);
+        ackRetryTimers.delete(payload.id);
+        if (state.outbox.some((item) => item.id === payload.id) && socket?.readyState === WebSocket.OPEN) {
+          sendPayloadWithAck(payload);
+        }
+      }, ACK_RETRY_MS);
+
+      ackRetryTimers.set(payload.id, timer);
+      return true;
+    }
+
+    function flushOutbox() {
+      if (isFlushingOutbox) return;
+      if (!socket || socket.readyState !== WebSocket.OPEN) return;
+      if (!state.outbox.length) return;
+
+      isFlushingOutbox = true;
+      try {
+        const queue = [...state.outbox];
+        for (const payload of queue) {
+          if (socket.readyState !== WebSocket.OPEN) break;
+          sendPayloadWithAck(payload);
+        }
+      } finally {
+        isFlushingOutbox = false;
       }
     }
 
@@ -370,6 +529,7 @@
     function renderMessages() {
       el.roomTitle.textContent = `# ${state.activeRoom}`;
       const list = state.messages[state.activeRoom] || [];
+      const pendingIds = new Set(state.outbox.map((item) => item.id));
       el.messages.innerHTML = "";
 
       list.forEach((item) => {
@@ -389,6 +549,18 @@
         text.textContent = item.text;
 
         box.append(meta, text);
+
+        if (isMe && state.wsUrl) {
+          const msgState = document.createElement("div");
+          msgState.className = "msg-state";
+          if (pendingIds.has(item.id)) {
+            msgState.textContent = inFlightIds.has(item.id) ? "Mengirim (menunggu ACK)..." : "Menunggu kirim...";
+          } else {
+            msgState.textContent = "Terkirim";
+          }
+          box.append(msgState);
+        }
+
         el.messages.appendChild(box);
       });
 
@@ -409,9 +581,14 @@
       if (!state.messages[room]) state.messages[room] = [];
 
       const exists = state.messages[room].some((m) => m.id === payload.id);
-      if (exists) return;
+      if (!exists) {
+        state.messages[room].push(payload);
+      }
 
-      state.messages[room].push(payload);
+      if (fromRemote && payload.clientId === getClientId()) {
+        confirmOutboxAck(payload.id);
+      }
+
       saveState();
 
       if (room === state.activeRoom) {
@@ -420,8 +597,10 @@
 
       if (!fromRemote) {
         channel?.postMessage(payload);
-        if (socket && socket.readyState === WebSocket.OPEN) {
-          socket.send(JSON.stringify({ type: "chat", payload }));
+        if (state.wsUrl) {
+          enqueueOutbox(payload);
+          renderMessages();
+          sendPayloadWithAck(payload);
         }
       }
     }
@@ -437,34 +616,60 @@
       }
     }
 
-    function connectWebSocket(url) {
+    function connectWebSocket(url, options = {}) {
+      const { fromReconnect = false } = options;
+      clearReconnectTimers();
+      clearAckRetryTimers();
+
+      if (!fromReconnect) {
+        reconnectAttempts = 0;
+      }
+
       if (socket) {
-        socket.close();
+        manualDisconnect = true;
+        const oldSocket = socket;
         socket = null;
+        oldSocket.close();
       }
 
       if (!url) {
+        manualDisconnect = true;
         el.connStatus.textContent = "Mode Lokal (BroadcastChannel + localStorage)";
         el.connDot.style.background = "var(--ok)";
         return;
       }
 
+      manualDisconnect = false;
+
       try {
-        socket = new WebSocket(url);
-        el.connStatus.textContent = `Menghubungkan ke ${url}...`;
+        const ws = new WebSocket(url);
+        socket = ws;
+
+        el.connStatus.textContent = fromReconnect
+          ? `Mencoba ulang (#${reconnectAttempts}) ke ${url}...`
+          : `Menghubungkan ke ${url}...`;
         el.connDot.style.background = "#eab308";
 
-        socket.addEventListener("open", () => {
+        ws.addEventListener("open", () => {
+          if (socket !== ws) return;
+          reconnectAttempts = 0;
           el.connStatus.textContent = `Terhubung: ${url}`;
           el.connDot.style.background = "var(--ok)";
           sendJoinRoom(state.activeRoom);
+          flushOutbox();
         });
 
-        socket.addEventListener("message", (event) => {
+        ws.addEventListener("message", (event) => {
+          if (socket !== ws) return;
           let data;
           try {
             data = JSON.parse(event.data);
           } catch {
+            return;
+          }
+
+          if (data?.type === "ack" && data.id) {
+            confirmOutboxAck(data.id);
             return;
           }
 
@@ -488,15 +693,45 @@
           }
         });
 
-        socket.addEventListener("close", () => {
-          el.connStatus.textContent = "WS terputus — kembali ke Mode Lokal";
+        ws.addEventListener("error", () => {
+          if (socket !== ws) return;
           el.connDot.style.background = "#ef4444";
+        });
+
+        ws.addEventListener("close", () => {
+          if (socket !== ws) return;
+          socket = null;
+          clearAckRetryTimers();
+          renderMessages();
+
+          if (manualDisconnect) {
+            el.connStatus.textContent = "Mode Lokal (BroadcastChannel + localStorage)";
+            el.connDot.style.background = "var(--ok)";
+            return;
+          }
+
+          scheduleReconnect(url);
         });
       } catch {
         el.connStatus.textContent = "URL WS tidak valid";
         el.connDot.style.background = "#ef4444";
+        scheduleReconnect(url);
       }
     }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && !manualDisconnect && state.wsUrl && !socket && reconnectTimer) {
+        clearReconnectTimers();
+        connectWebSocket(state.wsUrl, { fromReconnect: true });
+      }
+    });
+
+    window.addEventListener("online", () => {
+      if (!manualDisconnect && state.wsUrl && !socket) {
+        reconnectAttempts = 0;
+        connectWebSocket(state.wsUrl, { fromReconnect: true });
+      }
+    });
 
     el.usernameInput.value = state.username;
     el.wsUrlInput.value = state.wsUrl;
@@ -510,8 +745,26 @@
       el.sidebar.classList.toggle("open");
     });
 
+    el.flushOutboxBtn.addEventListener("click", () => {
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        flushOutbox();
+      } else if (state.wsUrl) {
+        reconnectAttempts = 0;
+        connectWebSocket(state.wsUrl);
+      }
+    });
+
     el.clearRoomBtn.addEventListener("click", () => {
+      const removedIds = new Set((state.messages[state.activeRoom] || []).map((m) => m.id));
+      for (const id of removedIds) {
+        if (ackRetryTimers.has(id)) {
+          clearTimeout(ackRetryTimers.get(id));
+          ackRetryTimers.delete(id);
+        }
+        inFlightIds.delete(id);
+      }
       state.messages[state.activeRoom] = [];
+      state.outbox = state.outbox.filter((item) => !removedIds.has(item.id));
       saveState();
       renderMessages();
     });
@@ -542,6 +795,7 @@
     });
 
     setupBroadcast();
+    renderOutboxBadge();
     renderRooms();
     renderMessages();
     if (state.wsUrl) connectWebSocket(state.wsUrl);
