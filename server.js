@@ -17,7 +17,6 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .map((o) => o.trim())
   .filter(Boolean);
 
-// Penyimpanan riwayat pesan per room di memori
 const roomHistory = new Map();
 for (const room of ALLOWED_ROOMS) {
   roomHistory.set(room, []);
@@ -46,10 +45,14 @@ function safeJsonParse(raw) {
   }
 }
 
-function broadcastToRoom(wss, room, payload) {
+function broadcastToRoom(wss, room, payload, excludeWs = null) {
   const encoded = JSON.stringify(payload);
   wss.clients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN && client.room === room) {
+    if (
+      client !== excludeWs &&
+      client.readyState === WebSocket.OPEN &&
+      client.room === room
+    ) {
       client.send(encoded);
     }
   });
@@ -72,6 +75,15 @@ function broadcastRoomCounts(wss) {
       client.send(encoded);
     }
   });
+}
+
+function sanitizeReplyTo(replyTo) {
+  if (!replyTo || typeof replyTo !== 'object') return null;
+  const id = typeof replyTo.id === 'string' ? replyTo.id.slice(0, 80) : '';
+  const sender = String(replyTo.sender || 'Pengguna').trim().slice(0, 40) || 'Pengguna';
+  const text = String(replyTo.text || '').trim().slice(0, 160);
+  if (!text) return null;
+  return { id, sender, text };
 }
 
 app.use((_req, res, next) => {
@@ -114,12 +126,12 @@ const wss = new WebSocket.Server({
 wss.on('connection', (ws) => {
   ws.isAlive = true;
   ws.room = ALLOWED_ROOMS[0] || 'umum';
+  ws.sender = 'Pengguna';
 
   ws.on('pong', () => {
     ws.isAlive = true;
   });
 
-  // Kirim daftar room & riwayat awal room aktif
   ws.send(
     JSON.stringify({
       type: 'init',
@@ -138,7 +150,21 @@ wss.on('connection', (ws) => {
       const targetRoom = String(data.room || '').trim();
       if (!ALLOWED_ROOMS.includes(targetRoom)) return;
 
+      const prevRoom = ws.room;
       ws.room = targetRoom;
+      if (data.sender) {
+        ws.sender = String(data.sender).trim().slice(0, 40) || 'Pengguna';
+      }
+
+      if (prevRoom && prevRoom !== targetRoom) {
+        broadcastToRoom(wss, prevRoom, {
+          type: 'typing',
+          room: prevRoom,
+          sender: ws.sender,
+          isTyping: false,
+        }, ws);
+      }
+
       ws.send(
         JSON.stringify({
           type: 'history',
@@ -147,6 +173,23 @@ wss.on('connection', (ws) => {
         })
       );
       broadcastRoomCounts(wss);
+      return;
+    }
+
+    if (data.type === 'typing') {
+      const sender = String(data.sender || ws.sender || 'Pengguna').trim().slice(0, 40) || 'Pengguna';
+      ws.sender = sender;
+      broadcastToRoom(
+        wss,
+        ws.room,
+        {
+          type: 'typing',
+          room: ws.room,
+          sender,
+          isTyping: Boolean(data.isTyping),
+        },
+        ws
+      );
       return;
     }
 
@@ -169,18 +212,34 @@ wss.on('connection', (ws) => {
           ? data.id.trim().slice(0, 80)
           : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-      const sender = String(data.sender || 'Pengguna').trim().slice(0, 40) || 'Pengguna';
+      const sender = String(data.sender || ws.sender || 'Pengguna').trim().slice(0, 40) || 'Pengguna';
+      ws.sender = sender;
+
       const payload = {
         type: 'chat',
         id: msgId,
         room: ws.room,
         sender,
         text,
+        replyTo: sanitizeReplyTo(data.replyTo),
         ts: new Date().toISOString(),
       };
 
       appendRoomHistory(ws.room, payload);
       broadcastToRoom(wss, ws.room, payload);
+
+      // Hentikan indikator mengetik pengirim setelah pesan terkirim
+      broadcastToRoom(
+        wss,
+        ws.room,
+        {
+          type: 'typing',
+          room: ws.room,
+          sender,
+          isTyping: false,
+        },
+        ws
+      );
 
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(
@@ -196,6 +255,12 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    broadcastToRoom(wss, ws.room, {
+      type: 'typing',
+      room: ws.room,
+      sender: ws.sender,
+      isTyping: false,
+    }, ws);
     broadcastRoomCounts(wss);
   });
 });
