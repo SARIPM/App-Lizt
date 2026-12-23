@@ -17,6 +17,7 @@
       --border: #334155;
       --ok: #22c55e;
       --warn: #eab308;
+      --err: #ef4444;
     }
 
     * {
@@ -168,6 +169,12 @@
       font-weight: 600;
     }
 
+    .outbox-badge.failed {
+      background: rgba(239, 68, 68, 0.16);
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+
     .ws-bar {
       display: flex;
       gap: 8px;
@@ -206,6 +213,10 @@
       align-self: flex-end;
     }
 
+    .msg.me.failed {
+      border: 1px solid var(--err);
+    }
+
     .msg-meta {
       font-size: 0.75rem;
       opacity: 0.82;
@@ -215,11 +226,37 @@
       gap: 12px;
     }
 
+    .msg-footer {
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
     .msg-state {
       font-size: 0.72rem;
-      margin-top: 5px;
-      opacity: 0.85;
-      text-align: right;
+      opacity: 0.92;
+    }
+
+    .msg-state.failed {
+      color: #fecaca;
+      font-weight: 600;
+    }
+
+    .retry-single-btn {
+      padding: 3px 9px;
+      font-size: 0.72rem;
+      border-radius: 7px;
+      background: rgba(15, 23, 42, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .retry-single-btn:hover {
+      background: rgba(15, 23, 42, 0.75);
     }
 
     form {
@@ -284,6 +321,7 @@
     </div>
 
     <button class="secondary" id="flushOutboxBtn" type="button">Kirim ulang antrean</button>
+    <button class="secondary" id="retryFailedBtn" type="button" hidden>Coba ulang gagal</button>
     <button class="secondary" id="clearRoomBtn" type="button">Hapus riwayat room</button>
   </aside>
 
@@ -296,6 +334,7 @@
           <div class="header-meta">
             <span id="connStatus">Mode Lokal (BroadcastChannel + localStorage)</span>
             <span class="outbox-badge" id="outboxBadge" hidden>0 antrean</span>
+            <span class="outbox-badge failed" id="failedBadge" hidden>0 gagal</span>
           </div>
         </div>
       </div>
@@ -321,6 +360,7 @@
     const RECONNECT_BASE_MS = 1000;
     const RECONNECT_MAX_MS = 30000;
     const ACK_RETRY_MS = 5000;
+    const MAX_ACK_RETRIES = 5;
 
     const state = loadState();
     let channel = null;
@@ -345,23 +385,34 @@
       chatForm: document.getElementById("chatForm"),
       messageInput: document.getElementById("messageInput"),
       flushOutboxBtn: document.getElementById("flushOutboxBtn"),
+      retryFailedBtn: document.getElementById("retryFailedBtn"),
       clearRoomBtn: document.getElementById("clearRoomBtn"),
       wsUrlInput: document.getElementById("wsUrlInput"),
       connectWsBtn: document.getElementById("connectWsBtn"),
       connStatus: document.getElementById("connStatus"),
       connDot: document.getElementById("connDot"),
       outboxBadge: document.getElementById("outboxBadge"),
+      failedBadge: document.getElementById("failedBadge"),
     };
+
+    function normalizeOutboxItem(item) {
+      return {
+        payload: item.payload ? item.payload : item,
+        attempts: typeof item.attempts === "number" ? item.attempts : 0,
+        status: item.status === "failed" ? "failed" : "pending",
+      };
+    }
 
     function loadState() {
       try {
         const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        const rawOutbox = Array.isArray(raw.outbox) ? raw.outbox : [];
         return {
           username: raw.username || "Pengguna",
           activeRoom: ROOMS.includes(raw.activeRoom) ? raw.activeRoom : "umum",
           wsUrl: raw.wsUrl || "",
           messages: raw.messages || { umum: [], "tim-kerja": [], bantuan: [] },
-          outbox: Array.isArray(raw.outbox) ? raw.outbox : [],
+          outbox: rawOutbox.map(normalizeOutboxItem),
         };
       } catch {
         return {
@@ -376,13 +427,20 @@
 
     function saveState() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      renderOutboxBadge();
+      renderOutboxBadges();
     }
 
-    function renderOutboxBadge() {
-      const count = state.outbox.length;
-      el.outboxBadge.hidden = count === 0;
-      el.outboxBadge.textContent = `${count} antrean`;
+    function renderOutboxBadges() {
+      const pendingCount = state.outbox.filter((item) => item.status !== "failed").length;
+      const failedCount = state.outbox.filter((item) => item.status === "failed").length;
+
+      el.outboxBadge.hidden = pendingCount === 0;
+      el.outboxBadge.textContent = `${pendingCount} antrean`;
+
+      el.failedBadge.hidden = failedCount === 0;
+      el.failedBadge.textContent = `${failedCount} gagal`;
+
+      el.retryFailedBtn.hidden = failedCount === 0;
     }
 
     function formatTime(ts) {
@@ -449,9 +507,9 @@
     }
 
     function enqueueOutbox(payload) {
-      const exists = state.outbox.some((item) => item.id === payload.id);
+      const exists = state.outbox.some((item) => item.payload.id === payload.id);
       if (!exists) {
-        state.outbox.push(payload);
+        state.outbox.push({ payload, attempts: 0, status: "pending" });
         saveState();
       }
     }
@@ -464,46 +522,124 @@
       inFlightIds.delete(id);
 
       const before = state.outbox.length;
-      state.outbox = state.outbox.filter((item) => item.id !== id);
+      state.outbox = state.outbox.filter((item) => item.payload.id !== id);
       if (state.outbox.length !== before) {
         saveState();
         renderMessages();
       }
     }
 
-    function sendPayloadWithAck(payload) {
-      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-      if (inFlightIds.has(payload.id)) return true;
+    function markOutboxFailed(id) {
+      if (ackRetryTimers.has(id)) {
+        clearTimeout(ackRetryTimers.get(id));
+        ackRetryTimers.delete(id);
+      }
+      inFlightIds.delete(id);
 
-      inFlightIds.add(payload.id);
-      socket.send(JSON.stringify({ type: "chat", payload }));
+      const target = state.outbox.find((item) => item.payload.id === id);
+      if (target) {
+        target.status = "failed";
+        saveState();
+        renderMessages();
+      }
+    }
+
+    function sendOutboxItemWithAck(entry) {
+      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+      if (entry.status === "failed") return false;
+      if (inFlightIds.has(entry.payload.id)) return true;
+
+      if (entry.attempts >= MAX_ACK_RETRIES) {
+        markOutboxFailed(entry.payload.id);
+        return false;
+      }
+
+      entry.attempts += 1;
+      saveState();
+
+      inFlightIds.add(entry.payload.id);
+      socket.send(JSON.stringify({ type: "chat", payload: entry.payload }));
 
       const timer = setTimeout(() => {
-        inFlightIds.delete(payload.id);
-        ackRetryTimers.delete(payload.id);
-        if (state.outbox.some((item) => item.id === payload.id) && socket?.readyState === WebSocket.OPEN) {
-          sendPayloadWithAck(payload);
+        inFlightIds.delete(entry.payload.id);
+        ackRetryTimers.delete(entry.payload.id);
+
+        const current = state.outbox.find((item) => item.payload.id === entry.payload.id);
+        if (!current) return;
+
+        if (current.attempts >= MAX_ACK_RETRIES) {
+          markOutboxFailed(current.payload.id);
+          return;
+        }
+
+        if (socket?.readyState === WebSocket.OPEN) {
+          sendOutboxItemWithAck(current);
         }
       }, ACK_RETRY_MS);
 
-      ackRetryTimers.set(payload.id, timer);
+      ackRetryTimers.set(entry.payload.id, timer);
       return true;
     }
 
     function flushOutbox() {
       if (isFlushingOutbox) return;
       if (!socket || socket.readyState !== WebSocket.OPEN) return;
-      if (!state.outbox.length) return;
+
+      const pendingItems = state.outbox.filter((item) => item.status !== "failed");
+      if (!pendingItems.length) return;
 
       isFlushingOutbox = true;
       try {
-        const queue = [...state.outbox];
-        for (const payload of queue) {
+        for (const entry of pendingItems) {
           if (socket.readyState !== WebSocket.OPEN) break;
-          sendPayloadWithAck(payload);
+          sendOutboxItemWithAck(entry);
         }
       } finally {
         isFlushingOutbox = false;
+      }
+    }
+
+    function retrySingleOutbox(id) {
+      const entry = state.outbox.find((item) => item.payload.id === id);
+      if (!entry) return;
+
+      if (ackRetryTimers.has(id)) {
+        clearTimeout(ackRetryTimers.get(id));
+        ackRetryTimers.delete(id);
+      }
+      inFlightIds.delete(id);
+
+      entry.status = "pending";
+      entry.attempts = 0;
+      saveState();
+      renderMessages();
+
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        sendOutboxItemWithAck(entry);
+      } else if (state.wsUrl) {
+        reconnectAttempts = 0;
+        connectWebSocket(state.wsUrl);
+      }
+    }
+
+    function retryFailedOutbox() {
+      let changed = false;
+      for (const entry of state.outbox) {
+        if (entry.status === "failed") {
+          entry.status = "pending";
+          entry.attempts = 0;
+          changed = true;
+        }
+      }
+      if (changed) {
+        saveState();
+        renderMessages();
+      }
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        flushOutbox();
+      } else if (state.wsUrl) {
+        reconnectAttempts = 0;
+        connectWebSocket(state.wsUrl);
       }
     }
 
@@ -529,13 +665,16 @@
     function renderMessages() {
       el.roomTitle.textContent = `# ${state.activeRoom}`;
       const list = state.messages[state.activeRoom] || [];
-      const pendingIds = new Set(state.outbox.map((item) => item.id));
+      const outboxById = new Map(state.outbox.map((item) => [item.payload.id, item]));
       el.messages.innerHTML = "";
 
       list.forEach((item) => {
         const box = document.createElement("article");
         const isMe = item.sender === state.username && item.clientId === getClientId();
-        box.className = "msg" + (isMe ? " me" : "");
+        const entry = outboxById.get(item.id);
+        const isFailed = Boolean(isMe && entry?.status === "failed");
+
+        box.className = "msg" + (isMe ? " me" : "") + (isFailed ? " failed" : "");
 
         const meta = document.createElement("div");
         meta.className = "msg-meta";
@@ -551,14 +690,33 @@
         box.append(meta, text);
 
         if (isMe && state.wsUrl) {
-          const msgState = document.createElement("div");
-          msgState.className = "msg-state";
-          if (pendingIds.has(item.id)) {
-            msgState.textContent = inFlightIds.has(item.id) ? "Mengirim (menunggu ACK)..." : "Menunggu kirim...";
-          } else {
+          const footer = document.createElement("div");
+          footer.className = "msg-footer";
+
+          const msgState = document.createElement("span");
+          msgState.className = "msg-state" + (isFailed ? " failed" : "");
+
+          if (!entry) {
             msgState.textContent = "Terkirim";
+            footer.append(msgState);
+          } else if (entry.status === "failed") {
+            msgState.textContent = `Gagal Kirim (${entry.attempts}/${MAX_ACK_RETRIES} ACK)`;
+
+            const retryBtn = document.createElement("button");
+            retryBtn.type = "button";
+            retryBtn.className = "retry-single-btn";
+            retryBtn.dataset.retryId = item.id;
+            retryBtn.textContent = "Ulangi";
+            footer.append(msgState, retryBtn);
+          } else if (inFlightIds.has(item.id)) {
+            msgState.textContent = `Mengirim (${entry.attempts}/${MAX_ACK_RETRIES})...`;
+            footer.append(msgState);
+          } else {
+            msgState.textContent = `Menunggu kirim (${entry.attempts}/${MAX_ACK_RETRIES})`;
+            footer.append(msgState);
           }
-          box.append(msgState);
+
+          box.append(footer);
         }
 
         el.messages.appendChild(box);
@@ -600,7 +758,8 @@
         if (state.wsUrl) {
           enqueueOutbox(payload);
           renderMessages();
-          sendPayloadWithAck(payload);
+          const entry = state.outbox.find((item) => item.payload.id === payload.id);
+          if (entry) sendOutboxItemWithAck(entry);
         }
       }
     }
@@ -745,6 +904,13 @@
       el.sidebar.classList.toggle("open");
     });
 
+    el.messages.addEventListener("click", (event) => {
+      const btn = event.target.closest(".retry-single-btn");
+      if (!btn) return;
+      const retryId = btn.dataset.retryId;
+      if (retryId) retrySingleOutbox(retryId);
+    });
+
     el.flushOutboxBtn.addEventListener("click", () => {
       if (socket && socket.readyState === WebSocket.OPEN) {
         flushOutbox();
@@ -753,6 +919,8 @@
         connectWebSocket(state.wsUrl);
       }
     });
+
+    el.retryFailedBtn.addEventListener("click", retryFailedOutbox);
 
     el.clearRoomBtn.addEventListener("click", () => {
       const removedIds = new Set((state.messages[state.activeRoom] || []).map((m) => m.id));
@@ -764,7 +932,7 @@
         inFlightIds.delete(id);
       }
       state.messages[state.activeRoom] = [];
-      state.outbox = state.outbox.filter((item) => !removedIds.has(item.id));
+      state.outbox = state.outbox.filter((item) => !removedIds.has(item.payload.id));
       saveState();
       renderMessages();
     });
@@ -795,7 +963,7 @@
     });
 
     setupBroadcast();
-    renderOutboxBadge();
+    renderOutboxBadges();
     renderRooms();
     renderMessages();
     if (state.wsUrl) connectWebSocket(state.wsUrl);
