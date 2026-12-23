@@ -3,62 +3,36 @@ const path = require("path");
 const express = require("express");
 const { WebSocketServer, WebSocket } = require("ws");
 
-function parsePositiveInt(value, fallback) {
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-function parseAllowedRooms(value) {
-  const defaultRooms = ["umum", "tim-kerja", "bantuan"];
-  if (!value || typeof value !== "string") return defaultRooms;
-
-  const rooms = value
-    .split(",")
-    .map((room) => room.trim().toLowerCase())
-    .filter((room) => /^[a-z0-9-_]{1,32}$/.test(room));
-
-  return rooms.length > 0 ? Array.from(new Set(rooms)) : defaultRooms;
-}
-
-const PORT = parsePositiveInt(process.env.PORT, 3000);
-const ROOM_LIST = parseAllowedRooms(process.env.ALLOWED_ROOMS);
-const ALLOWED_ROOMS = new Set(ROOM_LIST);
-const DEFAULT_ROOM = ROOM_LIST[0];
-const MAX_HISTORY_PER_ROOM = parsePositiveInt(process.env.MAX_HISTORY_PER_ROOM, 100);
-const MAX_TEXT_LENGTH = parsePositiveInt(process.env.MAX_TEXT_LENGTH, 2000);
+const PORT = Number(process.env.PORT) || 3000;
+const ALLOWED_ROOMS = new Set(["umum", "tim-kerja", "bantuan"]);
+const MAX_HISTORY_PER_ROOM = 100;
+const MAX_TEXT_LENGTH = 2000;
 
 const app = express();
 app.disable("x-powered-by");
 
-// Health check untuk Railway (sekaligus info konfigurasi aktif)
+// Health check untuk Railway
 app.get("/health", (_req, res) => {
-  res.status(200).json({
-    ok: true,
-    uptime: process.uptime(),
-    rooms: ROOM_LIST,
-    maxHistoryPerRoom: MAX_HISTORY_PER_ROOM,
-    maxTextLength: MAX_TEXT_LENGTH,
-  });
+  res.status(200).json({ ok: true, uptime: process.uptime() });
 });
 
-// Sajikan index.html jika diakses langsung lewat domain Railway
+// Sajikan index.html jika di-host satu domain dengan backend
 app.get("/", (_req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({
-  server,
-  maxPayload: Math.max(64 * 1024, MAX_TEXT_LENGTH * 8),
-});
+const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 });
 
-// Inisialisasi riwayat di memori secara dinamis sesuai ALLOWED_ROOMS
-const history = Object.fromEntries(ROOM_LIST.map((room) => [room, []]));
+// Riwayat pesan di memori per room (reset jika container restart)
+const history = {
+  umum: [],
+  "tim-kerja": [],
+  bantuan: [],
+};
 
 function sanitizeRoom(room) {
-  if (typeof room !== "string") return DEFAULT_ROOM;
-  const normalized = room.trim().toLowerCase();
-  return ALLOWED_ROOMS.has(normalized) ? normalized : DEFAULT_ROOM;
+  return ALLOWED_ROOMS.has(room) ? room : "umum";
 }
 
 function broadcastToRoom(room, messageObj, excludeSocket = null) {
@@ -73,17 +47,16 @@ function broadcastToRoom(room, messageObj, excludeSocket = null) {
 
 wss.on("connection", (ws) => {
   ws.isAlive = true;
-  ws.room = DEFAULT_ROOM;
+  ws.room = "umum";
 
   ws.on("pong", () => {
     ws.isAlive = true;
   });
 
-  // Kirim riwayat awal & daftar room yang diizinkan ke klien
+  // Kirim riwayat awal ke klien yang baru terhubung
   ws.send(
     JSON.stringify({
       type: "history",
-      allowedRooms: ROOM_LIST,
       rooms: history,
     })
   );
@@ -108,13 +81,8 @@ wss.on("connection", (ws) => {
     if (!text) return;
 
     const room = sanitizeRoom(p.room);
-    const id =
-      typeof p.id === "string" && p.id.trim()
-        ? p.id.trim().slice(0, 80)
-        : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
     const payload = {
-      id,
+      id: typeof p.id === "string" && p.id.trim() ? p.id.trim().slice(0, 80) : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       room,
       sender: typeof p.sender === "string" && p.sender.trim() ? p.sender.trim().slice(0, 24) : "Pengguna",
       clientId: typeof p.clientId === "string" ? p.clientId.slice(0, 80) : "",
@@ -123,32 +91,16 @@ wss.on("connection", (ws) => {
     };
 
     ws.room = room;
-
-    const existing = history[room].some((item) => item.id === payload.id);
-    if (!existing) {
-      history[room].push(payload);
-      while (history[room].length > MAX_HISTORY_PER_ROOM) {
-        history[room].shift();
-      }
-    }
-
-    // Konfirmasi penerimaan (ACK) ke pengirim untuk membersihkan outbox
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(
-        JSON.stringify({
-          type: "ack",
-          id: payload.id,
-          room,
-          ts: Date.now(),
-        })
-      );
+    history[room].push(payload);
+    if (history[room].length > MAX_HISTORY_PER_ROOM) {
+      history[room].shift();
     }
 
     broadcastToRoom(room, { type: "chat", payload });
   });
 });
 
-// Heartbeat tiap 30 detik agar koneksi idle tidak diputus proxy
+// Heartbeat tiap 30 detik agar koneksi mati dibersihkan
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (!ws.isAlive) {
@@ -179,7 +131,5 @@ process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(
-    `RuangChat server berjalan di port ${PORT} | rooms=[${ROOM_LIST.join(", ")}] | maxHistory=${MAX_HISTORY_PER_ROOM} | maxText=${MAX_TEXT_LENGTH}`
-  );
+  console.log(`RuangChat server berjalan di port ${PORT}`);
 });
