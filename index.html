@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RuangChat — Aplikasi Chat Single-File</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --panel-2: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --bubble-in: #1f2937;
+      --border: #334155;
+      --ok: #22c55e;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: grid;
+      grid-template-columns: 290px 1fr;
+    }
+
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      gap: 14px;
+    }
+
+    .brand {
+      font-weight: 700;
+      font-size: 1.1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: var(--ok);
+      display: inline-block;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    input, button {
+      font: inherit;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    input {
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 10px 12px;
+      outline: none;
+    }
+
+    input:focus {
+      border-color: var(--accent);
+    }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 10px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 120ms ease, background-color 150ms ease, opacity 150ms ease;
+    }
+
+    button:hover {
+      background: var(--accent-hover);
+      opacity: 1;
+    }
+
+    button:active {
+      transform: scale(0.96);
+    }
+
+    button.secondary {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    button.secondary:hover {
+      background: #273549;
+    }
+
+    .rooms {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-y: auto;
+    }
+
+    .room-btn {
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text);
+      padding: 10px 12px;
+    }
+
+    .room-btn.active {
+      background: var(--panel-2);
+      border-color: var(--border);
+    }
+
+    main {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      min-width: 0;
+    }
+
+    header {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .header-meta {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .ws-bar {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .ws-bar input {
+      width: 240px;
+      padding: 7px 10px;
+      font-size: 0.85rem;
+    }
+
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .msg {
+      max-width: min(72%, 620px);
+      padding: 10px 14px;
+      border-radius: 14px;
+      background: var(--bubble-in);
+      border: 1px solid var(--border);
+      align-self: flex-start;
+      word-break: break-word;
+    }
+
+    .msg.me {
+      background: var(--accent);
+      border-color: transparent;
+      align-self: flex-end;
+    }
+
+    .msg-meta {
+      font-size: 0.75rem;
+      opacity: 0.8;
+      margin-bottom: 4px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    form {
+      display: flex;
+      gap: 10px;
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+    }
+
+    form input {
+      flex: 1;
+    }
+
+    .toggle-aside {
+      display: none;
+    }
+
+    @media (max-width: 768px) {
+      body {
+        grid-template-columns: 1fr;
+      }
+
+      aside {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: 270px;
+        z-index: 20;
+        transform: translateX(-100%);
+        transition: transform 200ms ease;
+      }
+
+      aside.open {
+        transform: translateX(0);
+      }
+
+      .toggle-aside {
+        display: inline-flex;
+      }
+
+      .ws-bar input {
+        width: 150px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="brand">
+      <span>RuangChat</span>
+      <span class="status-dot" id="connDot" title="Mode lokal aktif"></span>
+    </div>
+
+    <div class="field">
+      <label for="usernameInput">Nama panggilan</label>
+      <input id="usernameInput" type="text" maxlength="24" placeholder="Contoh: Raka" />
+    </div>
+
+    <div class="field">
+      <label>Ruang obrolan</label>
+      <div class="rooms" id="roomList"></div>
+    </div>
+
+    <button class="secondary" id="clearRoomBtn" type="button">Hapus riwayat room</button>
+  </aside>
+
+  <main>
+    <header>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button class="secondary toggle-aside" id="toggleSidebarBtn" type="button">Menu</button>
+        <div>
+          <div id="roomTitle" style="font-weight:700;"># umum</div>
+          <div class="header-meta" id="connStatus">Mode Lokal (BroadcastChannel + localStorage)</div>
+        </div>
+      </div>
+
+      <div class="ws-bar">
+        <input id="wsUrlInput" type="text" placeholder="wss://server-kamu.example" />
+        <button class="secondary" id="connectWsBtn" type="button">Hubungkan WS</button>
+      </div>
+    </header>
+
+    <section id="messages" aria-live="polite"></section>
+
+    <form id="chatForm">
+      <input id="messageInput" type="text" autocomplete="off" placeholder="Tulis pesan lalu tekan Enter..." required />
+      <button type="submit">Kirim</button>
+    </form>
+  </main>
+
+  <script>
+    const ROOMS = ["umum", "tim-kerja", "bantuan"];
+    const STORAGE_KEY = "ruangchat_state_v1";
+
+    const state = loadState();
+    let channel = null;
+    let socket = null;
+
+    const el = {
+      sidebar: document.getElementById("sidebar"),
+      toggleSidebarBtn: document.getElementById("toggleSidebarBtn"),
+      usernameInput: document.getElementById("usernameInput"),
+      roomList: document.getElementById("roomList"),
+      roomTitle: document.getElementById("roomTitle"),
+      messages: document.getElementById("messages"),
+      chatForm: document.getElementById("chatForm"),
+      messageInput: document.getElementById("messageInput"),
+      clearRoomBtn: document.getElementById("clearRoomBtn"),
+      wsUrlInput: document.getElementById("wsUrlInput"),
+      connectWsBtn: document.getElementById("connectWsBtn"),
+      connStatus: document.getElementById("connStatus"),
+      connDot: document.getElementById("connDot"),
+    };
+
+    function loadState() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        return {
+          username: raw.username || "Pengguna",
+          activeRoom: ROOMS.includes(raw.activeRoom) ? raw.activeRoom : "umum",
+          wsUrl: raw.wsUrl || "",
+          messages: raw.messages || { umum: [], "tim-kerja": [], bantuan: [] },
+        };
+      } catch {
+        return {
+          username: "Pengguna",
+          activeRoom: "umum",
+          wsUrl: "",
+          messages: { umum: [], "tim-kerja": [], bantuan: [] },
+        };
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function formatTime(ts) {
+      return new Date(ts).toLocaleTimeString("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    }
+
+    function renderRooms() {
+      el.roomList.innerHTML = "";
+      ROOMS.forEach((room) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "room-btn" + (room === state.activeRoom ? " active" : "");
+        btn.textContent = `# ${room}`;
+        btn.addEventListener("click", () => {
+          state.activeRoom = room;
+          saveState();
+          renderRooms();
+          renderMessages();
+          el.sidebar.classList.remove("open");
+        });
+        el.roomList.appendChild(btn);
+      });
+    }
+
+    function renderMessages() {
+      el.roomTitle.textContent = `# ${state.activeRoom}`;
+      const list = state.messages[state.activeRoom] || [];
+      el.messages.innerHTML = "";
+
+      list.forEach((item) => {
+        const box = document.createElement("article");
+        const isMe = item.sender === state.username && item.clientId === getClientId();
+        box.className = "msg" + (isMe ? " me" : "");
+
+        const meta = document.createElement("div");
+        meta.className = "msg-meta";
+        const senderSpan = document.createElement("span");
+        senderSpan.textContent = item.sender;
+        const timeSpan = document.createElement("span");
+        timeSpan.textContent = formatTime(item.ts);
+        meta.append(senderSpan, timeSpan);
+
+        const text = document.createElement("div");
+        text.textContent = item.text;
+
+        box.append(meta, text);
+        el.messages.appendChild(box);
+      });
+
+      el.messages.scrollTop = el.messages.scrollHeight;
+    }
+
+    function getClientId() {
+      let id = sessionStorage.getItem("ruangchat_client_id");
+      if (!id) {
+        id = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);
+        sessionStorage.setItem("ruangchat_client_id", id);
+      }
+      return id;
+    }
+
+    function pushMessage(payload, fromRemote = false) {
+      const room = ROOMS.includes(payload.room) ? payload.room : "umum";
+      if (!state.messages[room]) state.messages[room] = [];
+
+      const exists = state.messages[room].some((m) => m.id === payload.id);
+      if (exists) return;
+
+      state.messages[room].push(payload);
+      saveState();
+
+      if (room === state.activeRoom) {
+        renderMessages();
+      }
+
+      if (!fromRemote) {
+        channel?.postMessage(payload);
+        if (socket && socket.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ type: "chat", payload }));
+        }
+      }
+    }
+
+    function setupBroadcast() {
+      if ("BroadcastChannel" in window) {
+        channel = new BroadcastChannel("ruangchat_channel_v1");
+        channel.onmessage = (event) => {
+          if (event.data?.id) {
+            pushMessage(event.data, true);
+          }
+        };
+      }
+    }
+
+    function connectWebSocket(url) {
+      if (socket) {
+        socket.close();
+        socket = null;
+      }
+
+      if (!url) {
+        el.connStatus.textContent = "Mode Lokal (BroadcastChannel + localStorage)";
+        el.connDot.style.background = "var(--ok)";
+        return;
+      }
+
+      try {
+        socket = new WebSocket(url);
+        el.connStatus.textContent = `Menghubungkan ke ${url}...`;
+        el.connDot.style.background = "#eab308";
+
+        socket.addEventListener("open", () => {
+          el.connStatus.textContent = `Terhubung: ${url}`;
+          el.connDot.style.background = "var(--ok)";
+        });
+
+        socket.addEventListener("message", (event) => {
+          const data = JSON.parse(event.data);
+          if (data?.type === "chat" && data.payload?.id) {
+            pushMessage(data.payload, true);
+          }
+        });
+
+        socket.addEventListener("close", () => {
+          el.connStatus.textContent = "WS terputus — kembali ke Mode Lokal";
+          el.connDot.style.background = "#ef4444";
+        });
+      } catch {
+        el.connStatus.textContent = "URL WS tidak valid";
+        el.connDot.style.background = "#ef4444";
+      }
+    }
+
+    el.usernameInput.value = state.username;
+    el.wsUrlInput.value = state.wsUrl;
+
+    el.usernameInput.addEventListener("input", () => {
+      state.username = el.usernameInput.value.trim() || "Pengguna";
+      saveState();
+    });
+
+    el.toggleSidebarBtn.addEventListener("click", () => {
+      el.sidebar.classList.toggle("open");
+    });
+
+    el.clearRoomBtn.addEventListener("click", () => {
+      state.messages[state.activeRoom] = [];
+      saveState();
+      renderMessages();
+    });
+
+    el.connectWsBtn.addEventListener("click", () => {
+      state.wsUrl = el.wsUrlInput.value.trim();
+      saveState();
+      connectWebSocket(state.wsUrl);
+    });
+
+    el.chatForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = el.messageInput.value.trim();
+      if (!text) return;
+
+      const payload = {
+        id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+        room: state.activeRoom,
+        sender: state.username || "Pengguna",
+        clientId: getClientId(),
+        text,
+        ts: Date.now(),
+      };
+
+      pushMessage(payload, false);
+      el.messageInput.value = "";
+      el.messageInput.focus();
+    });
+
+    setupBroadcast();
+    renderRooms();
+    renderMessages();
+    if (state.wsUrl) connectWebSocket(state.wsUrl);
+  </script>
+</body>
+</html>
