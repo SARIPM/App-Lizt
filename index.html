@@ -36,6 +36,7 @@
       display: flex;
       flex-direction: column;
       gap: 14px;
+      min-width: 0;
     }
 
     .brand {
@@ -51,6 +52,7 @@
       height: 10px;
       border-radius: 50%;
       background: var(--ok);
+      flex-shrink: 0;
     }
     .dot.offline { background: var(--warn); }
 
@@ -63,6 +65,7 @@
 
     input {
       width: 100%;
+      min-width: 0;
       background: var(--panel-2);
       color: var(--text);
       border: 1px solid var(--border);
@@ -105,6 +108,7 @@
       background: rgba(148, 163, 184, 0.15);
       padding: 2px 7px;
       border-radius: 999px;
+      flex-shrink: 0;
     }
 
     .aside-actions {
@@ -112,12 +116,21 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
+      min-width: 0;
     }
 
     .export-row {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
+    }
+
+    .export-row button {
+      white-space: nowrap;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding: 9px 10px;
     }
 
     button {
@@ -137,6 +150,8 @@
       border-color: var(--accent);
       font-weight: 600;
       font-size: 14px;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     button.primary:hover { background: var(--accent-hover); }
 
@@ -158,8 +173,18 @@
       flex-wrap: wrap;
     }
 
+    header > div:first-child {
+      min-width: 0;
+    }
+
     .room-title { font-weight: 700; font-size: 16px; }
-    .room-sub { font-size: 12px; color: var(--muted); }
+    .room-sub {
+      font-size: 12px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
 
     .ws-controls {
       display: flex;
@@ -167,6 +192,7 @@
       align-items: center;
       flex: 1;
       max-width: 520px;
+      min-width: 0;
     }
 
     .messages {
@@ -184,6 +210,7 @@
       border-radius: 10px;
       padding: 10px 14px;
       max-width: 720px;
+      min-width: 0;
     }
 
     .msg.mine {
@@ -199,16 +226,24 @@
       font-size: 12px;
       color: var(--muted);
       margin-bottom: 4px;
+      min-width: 0;
     }
 
-    .msg-sender { color: var(--text); font-weight: 600; }
+    .msg-sender {
+      color: var(--text);
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
 
     .reply-btn {
       margin-left: auto;
+      flex-shrink: 0;
       padding: 2px 8px;
       font-size: 11px;
       border-radius: 6px;
-      background: rgba(148, 163, 184, 0.12);
+      background: rgba(148, 163, 184, 0.14);
     }
 
     .reply-quote {
@@ -226,10 +261,10 @@
     .msg-status { font-size: 11px; color: var(--muted); margin-top: 4px; text-align: right; }
 
     .typing-bar {
-      min-height: 22px;
-      padding: 0 20px 6px;
+      min-height: 24px;
+      padding: 4px 20px 6px;
       font-size: 12px;
-      color: var(--muted);
+      color: #93c5fd;
       font-style: italic;
     }
 
@@ -245,7 +280,13 @@
     }
 
     .reply-banner.active { display: flex; }
-    .reply-banner-text { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .reply-banner-text {
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
     .reply-banner-text strong { color: var(--text); }
 
     footer {
@@ -257,8 +298,27 @@
     }
 
     @media (max-width: 768px) {
-      body { grid-template-columns: 1fr; }
-      aside { border-right: none; border-bottom: 1px solid var(--border); }
+      body {
+        grid-template-columns: 1fr;
+        height: auto;
+        min-height: 100vh;
+      }
+      aside {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+      }
+      .aside-actions {
+        margin-top: 4px;
+      }
+      main {
+        height: auto;
+        min-height: 75vh;
+      }
+      .ws-controls {
+        max-width: 100%;
+        width: 100%;
+        flex-wrap: wrap;
+      }
     }
   </style>
 </head>
@@ -344,7 +404,7 @@
     let lastTypingSent = false;
 
     const roomMessages = new Map();
-    const roomTypers = new Map(); // room -> Map(sender -> timeoutId)
+    const roomTypers = new Map();
 
     const statusDot = document.getElementById('statusDot');
     const senderInput = document.getElementById('senderInput');
