@@ -8,6 +8,9 @@ const app = express();
 const PORT = Number(process.env.PORT || 8080);
 const MAX_TEXT_LENGTH = Number(process.env.MAX_TEXT_LENGTH || 1000);
 const MAX_HISTORY_PER_ROOM = Number(process.env.MAX_HISTORY_PER_ROOM || 100);
+const MAX_ATTACHMENT_BASE64_LENGTH = Number(
+  process.env.MAX_ATTACHMENT_BASE64_LENGTH || 2_800_000 // ~2MB file setelah base64
+);
 const HISTORY_FILE_PATH =
   process.env.HISTORY_FILE_PATH || path.join(__dirname, 'data', 'history.json');
 
@@ -32,6 +35,7 @@ for (const room of ALLOWED_ROOMS) {
 let saveTimer = null;
 let isSaving = false;
 let pendingSave = false;
+let clientSeq = 0;
 
 function getRoomHistory(room) {
   if (!roomHistory.has(room)) {
@@ -154,6 +158,24 @@ function sanitizeReplyTo(replyTo) {
   return { id, sender, text };
 }
 
+function sanitizeAttachment(attachment) {
+  if (!attachment || typeof attachment !== 'object') return null;
+  const name = String(attachment.name || 'lampiran').trim().slice(0, 140);
+  const mime = String(attachment.mime || 'application/octet-stream').trim().slice(0, 100);
+  const size = Number(attachment.size || 0);
+  const dataUrl = typeof attachment.dataUrl === 'string' ? attachment.dataUrl : '';
+
+  if (!dataUrl.startsWith('data:')) return null;
+  if (dataUrl.length > MAX_ATTACHMENT_BASE64_LENGTH) return null;
+
+  return {
+    name,
+    mime,
+    size: Number.isFinite(size) && size >= 0 ? size : 0,
+    dataUrl,
+  };
+}
+
 function checkRateLimit(ws) {
   const now = Date.now();
   if (!Array.isArray(ws.msgTimestamps)) {
@@ -198,6 +220,7 @@ loadHistoryFromDisk();
 const server = http.createServer(app);
 const wss = new WebSocket.Server({
   server,
+  maxPayload: 4_500_000,
   verifyClient: (info, done) => {
     if (ALLOWED_ORIGINS.length === 0) {
       return done(true);
@@ -208,6 +231,8 @@ const wss = new WebSocket.Server({
 });
 
 wss.on('connection', (ws) => {
+  clientSeq += 1;
+  ws.peerId = `peer-${clientSeq}-${Math.random().toString(36).slice(2, 6)}`;
   ws.isAlive = true;
   ws.room = ALLOWED_ROOMS[0] || 'umum';
   ws.sender = 'Pengguna';
@@ -220,6 +245,7 @@ wss.on('connection', (ws) => {
   ws.send(
     JSON.stringify({
       type: 'init',
+      peerId: ws.peerId,
       rooms: ALLOWED_ROOMS,
       room: ws.room,
       messages: getRoomHistory(ws.room),
@@ -283,6 +309,37 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    // WebRTC Signaling antar peer dalam room yang sama
+    if (
+      data.type === 'call_offer' ||
+      data.type === 'call_answer' ||
+      data.type === 'call_ice' ||
+      data.type === 'call_hangup' ||
+      data.type === 'call_reject'
+    ) {
+      const signalPayload = {
+        type: data.type,
+        room: ws.room,
+        fromPeerId: ws.peerId,
+        fromSender: String(data.fromSender || ws.sender || 'Pengguna').slice(0, 40),
+        targetPeerId: data.targetPeerId || null,
+        mode: data.mode === 'video' ? 'video' : 'audio',
+        sdp: data.sdp || null,
+        candidate: data.candidate || null,
+      };
+
+      wss.clients.forEach((client) => {
+        if (client === ws || client.readyState !== WebSocket.OPEN || client.room !== ws.room) {
+          return;
+        }
+        if (data.targetPeerId && client.peerId !== data.targetPeerId) {
+          return;
+        }
+        client.send(JSON.stringify(signalPayload));
+      });
+      return;
+    }
+
     if (data.type === 'clear_history') {
       const targetRoom = ALLOWED_ROOMS.includes(data.room) ? data.room : ws.room;
       roomHistory.set(targetRoom, []);
@@ -309,7 +366,22 @@ wss.on('connection', (ws) => {
       }
 
       const text = String(data.text || '').trim();
-      if (!text || text.length > MAX_TEXT_LENGTH) return;
+      const attachment = sanitizeAttachment(data.attachment);
+
+      if (!text && !attachment) {
+        if (data.attachment && ws.readyState === WebSocket.OPEN) {
+          ws.send(
+            JSON.stringify({
+              type: 'error',
+              code: 'FILE_TOO_LARGE',
+              message: 'Ukuran lampiran melebihi batas (~2 MB untuk mode langsung).',
+            })
+          );
+        }
+        return;
+      }
+
+      if (text.length > MAX_TEXT_LENGTH) return;
 
       const msgId =
         typeof data.id === 'string' && data.id.trim()
@@ -325,6 +397,7 @@ wss.on('connection', (ws) => {
         room: ws.room,
         sender,
         text,
+        attachment,
         replyTo: sanitizeReplyTo(data.replyTo),
         ts: new Date().toISOString(),
       };
@@ -358,6 +431,17 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    broadcastToRoom(
+      wss,
+      ws.room,
+      {
+        type: 'call_hangup',
+        room: ws.room,
+        fromPeerId: ws.peerId,
+        fromSender: ws.sender,
+      },
+      ws
+    );
     broadcastToRoom(
       wss,
       ws.room,
