@@ -35,7 +35,7 @@
       padding: 16px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 14px;
     }
 
     .brand {
@@ -107,13 +107,26 @@
       border-radius: 999px;
     }
 
+    .aside-actions {
+      margin-top: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .export-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
     button {
       background: var(--panel-2);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 10px 14px;
-      font-size: 14px;
+      padding: 10px 12px;
+      font-size: 13px;
       cursor: pointer;
       transition: transform 0.08s ease, background 0.15s ease;
     }
@@ -123,6 +136,7 @@
       background: var(--accent);
       border-color: var(--accent);
       font-weight: 600;
+      font-size: 14px;
     }
     button.primary:hover { background: var(--accent-hover); }
 
@@ -181,17 +195,61 @@
     .msg-meta {
       display: flex;
       gap: 8px;
+      align-items: center;
       font-size: 12px;
       color: var(--muted);
       margin-bottom: 4px;
     }
 
     .msg-sender { color: var(--text); font-weight: 600; }
+
+    .reply-btn {
+      margin-left: auto;
+      padding: 2px 8px;
+      font-size: 11px;
+      border-radius: 6px;
+      background: rgba(148, 163, 184, 0.12);
+    }
+
+    .reply-quote {
+      border-left: 3px solid #60a5fa;
+      background: rgba(15, 23, 42, 0.55);
+      padding: 6px 10px;
+      border-radius: 6px;
+      margin-bottom: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .reply-quote strong { color: var(--text); }
     .msg-text { white-space: pre-wrap; word-break: break-word; font-size: 14px; }
     .msg-status { font-size: 11px; color: var(--muted); margin-top: 4px; text-align: right; }
 
+    .typing-bar {
+      min-height: 22px;
+      padding: 0 20px 6px;
+      font-size: 12px;
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    .reply-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 20px;
+      background: #0f172a;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+    }
+
+    .reply-banner.active { display: flex; }
+    .reply-banner-text { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .reply-banner-text strong { color: var(--text); }
+
     footer {
-      padding: 14px 20px;
+      padding: 12px 20px;
       border-top: 1px solid var(--border);
       background: var(--panel);
       display: flex;
@@ -221,7 +279,13 @@
       <div id="roomList" class="rooms"></div>
     </div>
 
-    <button id="clearRoomBtn" type="button">Hapus riwayat room</button>
+    <div class="aside-actions">
+      <div class="export-row">
+        <button id="exportTxtBtn" type="button">Export .txt</button>
+        <button id="exportJsonBtn" type="button">Export .json</button>
+      </div>
+      <button id="clearRoomBtn" type="button">Hapus riwayat room</button>
+    </div>
   </aside>
 
   <main>
@@ -242,6 +306,13 @@
     </header>
 
     <section id="messages" class="messages"></section>
+
+    <div id="typingBar" class="typing-bar"></div>
+
+    <div id="replyBanner" class="reply-banner">
+      <div id="replyBannerText" class="reply-banner-text"></div>
+      <button id="cancelReplyBtn" type="button">Batal</button>
+    </div>
 
     <footer>
       <input
@@ -264,8 +335,16 @@
     let currentRoom = 'umum';
     let ws = null;
     let isWsConnected = false;
+    let manualDisconnect = false;
+    let reconnectTimer = null;
+    let reconnectAttempt = 0;
     let presenceCounts = {};
+    let activeReply = null;
+    let typingTimer = null;
+    let lastTypingSent = false;
+
     const roomMessages = new Map();
+    const roomTypers = new Map(); // room -> Map(sender -> timeoutId)
 
     const statusDot = document.getElementById('statusDot');
     const senderInput = document.getElementById('senderInput');
@@ -275,9 +354,15 @@
     const wsUrlInput = document.getElementById('wsUrlInput');
     const connectBtn = document.getElementById('connectBtn');
     const messagesEl = document.getElementById('messages');
+    const typingBarEl = document.getElementById('typingBar');
+    const replyBannerEl = document.getElementById('replyBanner');
+    const replyBannerTextEl = document.getElementById('replyBannerText');
+    const cancelReplyBtn = document.getElementById('cancelReplyBtn');
     const msgInput = document.getElementById('msgInput');
     const sendBtn = document.getElementById('sendBtn');
     const clearRoomBtn = document.getElementById('clearRoomBtn');
+    const exportTxtBtn = document.getElementById('exportTxtBtn');
+    const exportJsonBtn = document.getElementById('exportJsonBtn');
 
     const bc = 'BroadcastChannel' in window ? new BroadcastChannel('ruangchat_local') : null;
 
@@ -335,6 +420,69 @@
       }
     }
 
+    function setReplyTarget(msg) {
+      activeReply = {
+        id: msg.id,
+        sender: msg.sender || 'Pengguna',
+        text: String(msg.text || '').slice(0, 160),
+      };
+      replyBannerTextEl.innerHTML = `Membalas <strong>${escapeHtml(activeReply.sender)}</strong>: ${escapeHtml(activeReply.text)}`;
+      replyBannerEl.classList.add('active');
+      msgInput.focus();
+    }
+
+    function clearReplyTarget() {
+      activeReply = null;
+      replyBannerTextEl.textContent = '';
+      replyBannerEl.classList.remove('active');
+    }
+
+    function handleTypingEvent(room, sender, isTyping) {
+      if (!roomTypers.has(room)) {
+        roomTypers.set(room, new Map());
+      }
+      const typers = roomTypers.get(room);
+      const existingTimer = typers.get(sender);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        typers.delete(sender);
+      }
+
+      if (isTyping) {
+        const timer = setTimeout(() => {
+          typers.delete(sender);
+          if (room === currentRoom) renderTypingBar();
+        }, 3000);
+        typers.set(sender, timer);
+      }
+
+      if (room === currentRoom) renderTypingBar();
+    }
+
+    function renderTypingBar() {
+      const typers = roomTypers.get(currentRoom);
+      const names = typers ? Array.from(typers.keys()) : [];
+      if (!names.length) {
+        typingBarEl.textContent = '';
+        return;
+      }
+      typingBarEl.textContent =
+        names.length === 1
+          ? `${names[0]} sedang mengetik...`
+          : `${names.slice(0, 2).join(', ')} sedang mengetik...`;
+    }
+
+    function sendTypingState(isTyping) {
+      if (lastTypingSent === isTyping && !isTyping) return;
+      lastTypingSent = isTyping;
+      const sender = (senderInput.value || 'Pengguna').trim() || 'Pengguna';
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'typing', room: currentRoom, sender, isTyping }));
+      } else if (bc) {
+        bc.postMessage({ type: 'typing', room: currentRoom, sender, isTyping });
+      }
+    }
+
     function formatTime(iso) {
       if (!iso) return '';
       const d = new Date(iso);
@@ -365,9 +513,23 @@
         const isMine = m.sender === me;
         div.className = 'msg' + (isMine ? ' mine' : '');
 
+        if (m.replyTo && m.replyTo.text) {
+          const quote = document.createElement('div');
+          quote.className = 'reply-quote';
+          quote.innerHTML = `<strong>${escapeHtml(m.replyTo.sender || 'Pengguna')}</strong>: ${escapeHtml(m.replyTo.text)}`;
+          div.appendChild(quote);
+        }
+
         const meta = document.createElement('div');
         meta.className = 'msg-meta';
         meta.innerHTML = `<span class="msg-sender">${escapeHtml(m.sender || 'Pengguna')}</span><span>${formatTime(m.ts)}</span>`;
+
+        const replyBtn = document.createElement('button');
+        replyBtn.type = 'button';
+        replyBtn.className = 'reply-btn';
+        replyBtn.textContent = 'Balas';
+        replyBtn.addEventListener('click', () => setReplyTarget(m));
+        meta.appendChild(replyBtn);
 
         const text = document.createElement('div');
         text.className = 'msg-text';
@@ -387,6 +549,7 @@
       }
 
       messagesEl.scrollTop = messagesEl.scrollHeight;
+      renderTypingBar();
     }
 
     function escapeHtml(str) {
@@ -397,32 +560,60 @@
         .replace(/"/g, '&quot;');
     }
 
-    function setConnectionUi(connected, url = '') {
+    function setConnectionUi(connected, labelText = '') {
       isWsConnected = connected;
       statusDot.classList.toggle('offline', !connected);
       statusDot.title = connected ? 'Terhubung WS' : 'Mode Lokal';
-      modeLabelEl.textContent = connected
-        ? `Terhubung ke ${url}`
-        : 'Mode Lokal (BroadcastChannel + localStorage)';
+      modeLabelEl.textContent =
+        labelText ||
+        (connected
+          ? `Terhubung ke ${wsUrlInput.value}`
+          : 'Mode Lokal (BroadcastChannel + localStorage)');
       connectBtn.textContent = connected ? 'Putuskan WS' : 'Hubungkan WS';
     }
 
+    function clearReconnectTimer() {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    }
+
+    function scheduleReconnect(wsUrl) {
+      if (manualDisconnect) return;
+      clearReconnectTimer();
+      reconnectAttempt += 1;
+      const delay = Math.min(1000 * 2 ** (reconnectAttempt - 1), 15000);
+      setConnectionUi(false, `Koneksi terputus — mencoba ulang dalam ${Math.round(delay / 1000)} dtk...`);
+      reconnectTimer = setTimeout(() => {
+        if (!manualDisconnect) connectWs(true);
+      }, delay);
+    }
+
     function selectRoom(room) {
+      if (lastTypingSent) sendTypingState(false);
       currentRoom = room;
       roomTitleEl.textContent = `# ${room}`;
+      clearReplyTarget();
       renderRooms();
       renderMessages();
 
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'join', room }));
+        const sender = (senderInput.value || 'Pengguna').trim() || 'Pengguna';
+        ws.send(JSON.stringify({ type: 'join', room, sender }));
       }
     }
 
-    function connectWs() {
-      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+    function connectWs(isAutoRetry = false) {
+      if (!isAutoRetry && ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        manualDisconnect = true;
+        clearReconnectTimer();
         ws.close();
         return;
       }
+
+      manualDisconnect = false;
+      clearReconnectTimer();
 
       const rawUrl = (wsUrlInput.value || DEFAULT_WS_URL).trim();
       const wsUrl = rawUrl.startsWith('http://')
@@ -439,8 +630,10 @@
       ws = socket;
 
       socket.addEventListener('open', () => {
-        setConnectionUi(true, wsUrl);
-        socket.send(JSON.stringify({ type: 'join', room: currentRoom }));
+        reconnectAttempt = 0;
+        const sender = (senderInput.value || 'Pengguna').trim() || 'Pengguna';
+        setConnectionUi(true, `Terhubung ke ${wsUrl}`);
+        socket.send(JSON.stringify({ type: 'join', room: currentRoom, sender }));
       });
 
       socket.addEventListener('message', (event) => {
@@ -473,6 +666,8 @@
         } else if (data.type === 'presence' && data.counts) {
           presenceCounts = data.counts;
           renderRooms();
+        } else if (data.type === 'typing') {
+          handleTypingEvent(data.room || currentRoom, data.sender || 'Pengguna', Boolean(data.isTyping));
         } else if (data.type === 'chat') {
           upsertMessage({ ...data, status: 'delivered' });
         } else if (data.type === 'ack') {
@@ -483,12 +678,18 @@
       socket.addEventListener('close', () => {
         if (ws === socket) {
           ws = null;
-          setConnectionUi(false);
+          if (manualDisconnect) {
+            setConnectionUi(false);
+          } else {
+            scheduleReconnect(wsUrl);
+          }
         }
       });
 
       socket.addEventListener('error', () => {
-        setConnectionUi(false);
+        if (ws === socket && !manualDisconnect) {
+          setConnectionUi(false, `Gagal terhubung ke ${wsUrl}`);
+        }
       });
     }
 
@@ -500,32 +701,77 @@
       localStorage.setItem(STORAGE_SENDER_KEY, sender);
 
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const replyTo = activeReply ? { ...activeReply } : null;
+
       const msg = {
         type: 'chat',
         id,
         room: currentRoom,
         sender,
         text,
+        replyTo,
         ts: new Date().toISOString(),
         status: isWsConnected ? 'sending' : 'delivered',
       };
 
       upsertMessage(msg);
       msgInput.value = '';
+      clearReplyTarget();
+      clearTimeout(typingTimer);
+      sendTypingState(false);
 
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'chat', id, room: currentRoom, sender, text }));
+        ws.send(JSON.stringify({ type: 'chat', id, room: currentRoom, sender, text, replyTo }));
       } else if (bc) {
         bc.postMessage({ type: 'chat', payload: msg });
       }
     }
 
+    function downloadFile(filename, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function exportRoom(format) {
+      const list = getMessages(currentRoom);
+      const stamp = new Date().toISOString().slice(0, 10);
+      if (format === 'json') {
+        downloadFile(
+          `ruangchat-${currentRoom}-${stamp}.json`,
+          JSON.stringify({ room: currentRoom, exportedAt: new Date().toISOString(), messages: list }, null, 2),
+          'application/json'
+        );
+        return;
+      }
+
+      const lines = list.map((m) => {
+        const time = formatTime(m.ts);
+        const prefix = m.replyTo ? ` (balas ${m.replyTo.sender}: "${m.replyTo.text}")` : '';
+        return `[${time}] ${m.sender || 'Pengguna'}${prefix}: ${m.text || ''}`;
+      });
+      downloadFile(
+        `ruangchat-${currentRoom}-${stamp}.txt`,
+        lines.join('\n'),
+        'text/plain;charset=utf-8'
+      );
+    }
+
     if (bc) {
       bc.addEventListener('message', (event) => {
         const data = event.data;
-        if (data && data.type === 'chat' && data.payload) {
+        if (!data) return;
+        if (data.type === 'chat' && data.payload) {
           upsertMessage(data.payload);
-        } else if (data && data.type === 'clear' && data.room) {
+        } else if (data.type === 'typing') {
+          handleTypingEvent(data.room || currentRoom, data.sender || 'Pengguna', Boolean(data.isTyping));
+        } else if (data.type === 'clear' && data.room) {
           setRoomMessages(data.room, []);
           if (data.room === currentRoom) renderMessages();
         }
@@ -540,14 +786,28 @@
       renderMessages();
     });
 
-    connectBtn.addEventListener('click', connectWs);
+    msgInput.addEventListener('input', () => {
+      const hasText = msgInput.value.trim().length > 0;
+      sendTypingState(hasText);
+      clearTimeout(typingTimer);
+      if (hasText) {
+        typingTimer = setTimeout(() => sendTypingState(false), 1800);
+      }
+    });
+
+    cancelReplyBtn.addEventListener('click', clearReplyTarget);
+    connectBtn.addEventListener('click', () => connectWs(false));
     sendBtn.addEventListener('click', sendMessage);
     msgInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') sendMessage();
     });
 
+    exportTxtBtn.addEventListener('click', () => exportRoom('txt'));
+    exportJsonBtn.addEventListener('click', () => exportRoom('json'));
+
     clearRoomBtn.addEventListener('click', () => {
       setRoomMessages(currentRoom, []);
+      clearReplyTarget();
       renderMessages();
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'clear_history', room: currentRoom }));
