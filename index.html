@@ -6,36 +6,42 @@
   <title>RuangChat</title>
   <style>
     :root {
-      --bg: #0b1120;
-      --panel: #111827;
-      --panel-2: #1f2937;
-      --border: #334155;
-      --text: #f1f5f9;
+      --bg: #090d16;
+      --surface: #0f1624;
+      --surface-2: #162033;
+      --surface-3: #1e2b45;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f8fafc;
       --muted: #94a3b8;
-      --accent: #2563eb;
-      --accent-hover: #1d4ed8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
       --ok: #22c55e;
       --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 14px;
     }
 
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
+      font-family: "Inter", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top right, rgba(59, 130, 246, 0.12), transparent 45%), var(--bg);
       color: var(--text);
       height: 100vh;
       display: grid;
-      grid-template-columns: 260px 1fr;
+      grid-template-columns: 272px 1fr;
+      overflow: hidden;
     }
 
+    /* Sidebar */
     aside {
-      background: var(--panel);
+      background: rgba(15, 22, 36, 0.92);
+      backdrop-filter: blur(12px);
       border-right: 1px solid var(--border);
-      padding: 16px;
+      padding: 18px 16px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 16px;
       min-width: 0;
     }
 
@@ -43,129 +49,161 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand-title {
       font-weight: 700;
       font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 4px 9px;
+      border-radius: 999px;
     }
 
     .dot {
-      width: 10px;
-      height: 10px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: var(--ok);
-      flex-shrink: 0;
     }
     .dot.offline { background: var(--warn); }
 
     label {
       display: block;
-      font-size: 12px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
       color: var(--muted);
       margin-bottom: 6px;
     }
 
-    input {
+    input[type="text"],
+    input[type="search"] {
       width: 100%;
       min-width: 0;
-      background: var(--panel-2);
+      background: var(--surface-2);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-      font-size: 14px;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13.5px;
       outline: none;
+      transition: border-color 0.15s ease;
     }
+
+    input:focus { border-color: rgba(59, 130, 246, 0.7); }
 
     .rooms {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 4px;
     }
 
     .room-btn {
       display: flex;
-      justify-content: space-between;
       align-items: center;
+      justify-content: space-between;
       width: 100%;
-      text-align: left;
       background: transparent;
-      color: var(--text);
+      color: var(--muted);
       border: 1px solid transparent;
-      border-radius: 8px;
+      border-radius: 10px;
       padding: 10px 12px;
-      cursor: pointer;
       font-size: 14px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
     }
 
+    .room-btn:hover { background: var(--surface-2); color: var(--text); }
     .room-btn.active {
-      background: var(--panel-2);
+      background: var(--surface-3);
       border-color: var(--border);
+      color: var(--text);
       font-weight: 600;
     }
 
     .badge {
       font-size: 11px;
       color: var(--muted);
-      background: rgba(148, 163, 184, 0.15);
-      padding: 2px 7px;
+      background: rgba(148, 163, 184, 0.14);
+      padding: 2px 8px;
       border-radius: 999px;
-      flex-shrink: 0;
     }
 
-    .aside-actions {
+    .aside-footer {
       margin-top: auto;
       display: flex;
       flex-direction: column;
       gap: 8px;
-      min-width: 0;
     }
 
-    .export-row {
+    .export-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
     }
 
-    .export-row button {
-      white-space: nowrap;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      padding: 9px 10px;
-    }
-
     button {
-      background: var(--panel-2);
+      background: var(--surface-2);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
+      border-radius: 10px;
+      padding: 9px 12px;
       font-size: 13px;
       cursor: pointer;
-      transition: transform 0.08s ease, background 0.15s ease;
+      transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+      white-space: nowrap;
     }
 
-    button:active { transform: scale(0.98); }
+    button:hover { background: var(--surface-3); }
+    button:active { transform: scale(0.97); }
+
     button.primary {
       background: var(--accent);
       border-color: var(--accent);
       font-weight: 600;
-      font-size: 14px;
-      white-space: nowrap;
-      flex-shrink: 0;
     }
     button.primary:hover { background: var(--accent-hover); }
 
+    button.icon-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 11px;
+      font-size: 12.5px;
+    }
+
+    button.danger {
+      background: rgba(239, 68, 68, 0.16);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+    button.danger:hover { background: rgba(239, 68, 68, 0.28); }
+
+    /* Main */
     main {
       display: flex;
       flex-direction: column;
       height: 100vh;
       min-width: 0;
+      position: relative;
     }
 
     header {
-      padding: 14px 20px;
+      padding: 12px 20px;
       border-bottom: 1px solid var(--border);
-      background: var(--panel);
+      background: rgba(15, 22, 36, 0.85);
+      backdrop-filter: blur(12px);
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -173,41 +211,47 @@
       flex-wrap: wrap;
     }
 
-    header > div:first-child { min-width: 0; }
-    .room-title { font-weight: 700; font-size: 16px; }
+    .header-left { min-width: 0; }
+    .room-title { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
     .room-sub {
       font-size: 12px;
       color: var(--muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      max-width: 360px;
     }
 
-    .ws-controls {
+    .header-actions {
       display: flex;
-      gap: 8px;
       align-items: center;
-      flex: 1;
-      max-width: 520px;
+      gap: 8px;
+      flex-wrap: wrap;
       min-width: 0;
     }
 
-    .toolbar {
-      padding: 8px 20px;
-      border-bottom: 1px solid var(--border);
-      background: #0f172a;
+    .ws-box {
       display: flex;
       align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .ws-box input { width: 240px; padding: 8px 10px; font-size: 12.5px; }
+
+    .subbar {
+      padding: 8px 20px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(9, 13, 22, 0.65);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
       font-size: 12px;
     }
 
-    .toolbar input {
-      max-width: 280px;
-      padding: 6px 10px;
-      font-size: 12px;
-    }
+    .subbar input { max-width: 300px; padding: 6px 10px; font-size: 12.5px; }
 
     .toggle {
       display: inline-flex;
@@ -217,8 +261,70 @@
       cursor: pointer;
       user-select: none;
     }
-    .toggle input { width: auto; margin: 0; }
+    .toggle input { margin: 0; }
 
+    /* Call Overlay */
+    .call-bar {
+      display: none;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(90deg, rgba(37, 99, 235, 0.16), rgba(15, 22, 36, 0.96));
+      gap: 14px;
+      flex-direction: column;
+    }
+    .call-bar.active { display: flex; }
+
+    .call-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .call-stage {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+
+    .video-card {
+      position: relative;
+      background: #05080f;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      min-height: 150px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .video-card video {
+      width: 100%;
+      max-height: 260px;
+      object-fit: cover;
+      display: block;
+    }
+
+    .video-tag {
+      position: absolute;
+      left: 10px;
+      bottom: 10px;
+      font-size: 11px;
+      background: rgba(9, 13, 22, 0.78);
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+
+    .call-controls {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Messages */
     .messages {
       flex: 1;
       overflow-y: auto;
@@ -229,33 +335,33 @@
     }
 
     .msg {
-      background: var(--panel);
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 14px;
-      max-width: 720px;
+      border-radius: var(--radius);
+      padding: 11px 14px;
+      max-width: 680px;
       min-width: 0;
     }
 
     .msg.mine {
       align-self: flex-end;
-      background: #172554;
-      border-color: #1d4ed8;
+      background: linear-gradient(160deg, #1d4ed8, #1e3a8a);
+      border-color: rgba(147, 197, 253, 0.35);
     }
 
     .msg-meta {
       display: flex;
-      gap: 8px;
       align-items: center;
-      font-size: 12px;
-      color: var(--muted);
-      margin-bottom: 4px;
+      gap: 8px;
+      font-size: 11.5px;
+      color: rgba(248, 250, 252, 0.72);
+      margin-bottom: 5px;
       min-width: 0;
     }
 
     .msg-sender {
-      color: var(--text);
       font-weight: 600;
+      color: #fff;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -263,79 +369,120 @@
 
     .reply-btn {
       margin-left: auto;
-      flex-shrink: 0;
       padding: 2px 8px;
       font-size: 11px;
-      border-radius: 6px;
-      background: rgba(148, 163, 184, 0.14);
+      border-radius: 7px;
+      background: rgba(9, 13, 22, 0.35);
+      border-color: rgba(255, 255, 255, 0.14);
     }
 
     .reply-quote {
-      border-left: 3px solid #60a5fa;
-      background: rgba(15, 23, 42, 0.55);
+      border-left: 3px solid #93c5fd;
+      background: rgba(9, 13, 22, 0.32);
       padding: 6px 10px;
-      border-radius: 6px;
-      margin-bottom: 6px;
+      border-radius: 8px;
+      margin-bottom: 7px;
       font-size: 12px;
-      color: var(--muted);
+      color: rgba(248, 250, 252, 0.85);
     }
 
-    .reply-quote strong { color: var(--text); }
-    .msg-text { white-space: pre-wrap; word-break: break-word; font-size: 14px; }
-    .msg-status { font-size: 11px; color: var(--muted); margin-top: 4px; text-align: right; }
+    .msg-text {
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .attachment-box {
+      margin-top: 8px;
+      background: rgba(9, 13, 22, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .attachment-box img,
+    .attachment-box video {
+      max-width: 100%;
+      max-height: 300px;
+      border-radius: 8px;
+      display: block;
+    }
+
+    .attachment-box audio { width: 100%; }
+
+    .attachment-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      color: #e2e8f0;
+      text-decoration: none;
+      font-size: 12.5px;
+    }
+
+    .msg-status {
+      margin-top: 5px;
+      font-size: 11px;
+      color: rgba(248, 250, 252, 0.72);
+      text-align: right;
+    }
 
     .typing-bar {
-      min-height: 24px;
-      padding: 4px 20px 6px;
+      min-height: 22px;
+      padding: 2px 20px 6px;
       font-size: 12px;
       color: #93c5fd;
       font-style: italic;
     }
 
-    .reply-banner {
+    .composer-banner {
       display: none;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
       padding: 8px 20px;
-      background: #0f172a;
+      background: var(--surface);
       border-top: 1px solid var(--border);
       font-size: 12px;
     }
-
-    .reply-banner.active { display: flex; }
-    .reply-banner-text {
-      color: var(--muted);
+    .composer-banner.active { display: flex; }
+    .banner-text {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      min-width: 0;
+      color: var(--muted);
     }
-    .reply-banner-text strong { color: var(--text); }
+    .banner-text strong { color: var(--text); }
 
     footer {
       padding: 12px 20px;
       border-top: 1px solid var(--border);
-      background: var(--panel);
+      background: rgba(15, 22, 36, 0.92);
       display: flex;
-      gap: 10px;
+      align-items: center;
+      gap: 8px;
     }
 
-    @media (max-width: 768px) {
-      body { grid-template-columns: 1fr; height: auto; min-height: 100vh; }
+    @media (max-width: 860px) {
+      body { grid-template-columns: 1fr; overflow: auto; height: auto; min-height: 100vh; }
       aside { border-right: none; border-bottom: 1px solid var(--border); }
-      .aside-actions { margin-top: 4px; }
       main { height: auto; min-height: 75vh; }
-      .ws-controls { max-width: 100%; width: 100%; flex-wrap: wrap; }
-      .toolbar input { max-width: 100%; flex: 1; }
+      .ws-box input { width: 170px; }
     }
   </style>
 </head>
 <body>
   <aside>
     <div class="brand">
-      <span>RuangChat</span>
-      <span id="statusDot" class="dot offline" title="Mode Lokal"></span>
+      <span class="brand-title">RuangChat</span>
+      <span class="status-pill">
+        <span id="statusDot" class="dot offline"></span>
+        <span id="statusText">Lokal</span>
+      </span>
     </div>
 
     <div>
@@ -348,8 +495,8 @@
       <div id="roomList" class="rooms"></div>
     </div>
 
-    <div class="aside-actions">
-      <div class="export-row">
+    <div class="aside-footer">
+      <div class="export-grid">
         <button id="exportTxtBtn" type="button">Export .txt</button>
         <button id="exportJsonBtn" type="button">Export .json</button>
       </div>
@@ -359,51 +506,83 @@
 
   <main>
     <header>
-      <div>
+      <div class="header-left">
         <div id="roomTitle" class="room-title"># umum</div>
         <div id="modeLabel" class="room-sub">Mode Lokal (BroadcastChannel + localStorage)</div>
       </div>
 
-      <div class="ws-controls">
-        <input
-          id="wsUrlInput"
-          type="text"
-          placeholder="wss://app-lizt-production.up.railway.app"
-        />
-        <button id="connectBtn" class="primary" type="button">Hubungkan WS</button>
+      <div class="header-actions">
+        <button id="audioCallBtn" class="icon-btn" type="button" title="Voice Call">Voice Call</button>
+        <button id="videoCallBtn" class="icon-btn" type="button" title="Video Call">Video Call</button>
+        <div class="ws-box">
+          <input id="wsUrlInput" type="text" placeholder="wss://app-lizt-production.up.railway.app" />
+          <button id="connectBtn" class="primary" type="button">Hubungkan WS</button>
+        </div>
       </div>
     </header>
 
-    <div class="toolbar">
-      <input id="searchInput" type="search" placeholder="Cari pesan di room ini..." />
+    <div class="subbar">
+      <input id="searchInput" type="search" placeholder="Cari pesan atau file di room ini..." />
       <label class="toggle">
         <input id="autoConnectToggle" type="checkbox" />
         Auto-connect saat muat
       </label>
     </div>
 
-    <section id="messages" class="messages"></section>
+    <section id="callBar" class="call-bar">
+      <div class="call-top">
+        <div>
+          <strong id="callStatusTitle">Panggilan aktif</strong>
+          <div id="callStatusSub" class="room-sub">Menunggu peer di room...</div>
+        </div>
+        <div class="call-controls">
+          <button id="acceptCallBtn" class="primary" type="button" style="display:none;">Terima</button>
+          <button id="rejectCallBtn" class="danger" type="button" style="display:none;">Tolak</button>
+          <button id="toggleMicBtn" type="button">Mute Mic</button>
+          <button id="toggleCamBtn" type="button">Matikan Kamera</button>
+          <button id="hangupBtn" class="danger" type="button">Tutup</button>
+        </div>
+      </div>
+      <div class="call-stage">
+        <div class="video-card">
+          <video id="localVideo" autoplay muted playsinline></video>
+          <span class="video-tag">Kamu</span>
+        </div>
+        <div class="video-card">
+          <video id="remoteVideo" autoplay playsinline></video>
+          <span class="video-tag">Lawan bicara</span>
+        </div>
+      </div>
+    </section>
 
+    <section id="messages" class="messages"></section>
     <div id="typingBar" class="typing-bar"></div>
 
-    <div id="replyBanner" class="reply-banner">
-      <div id="replyBannerText" class="reply-banner-text"></div>
+    <div id="replyBanner" class="composer-banner">
+      <div id="replyBannerText" class="banner-text"></div>
       <button id="cancelReplyBtn" type="button">Batal</button>
     </div>
 
+    <div id="fileBanner" class="composer-banner">
+      <div id="fileBannerText" class="banner-text"></div>
+      <button id="cancelFileBtn" type="button">Hapus file</button>
+    </div>
+
     <footer>
-      <input
-        id="msgInput"
-        type="text"
-        maxlength="1000"
-        placeholder="Tulis pesan lalu tekan Enter..."
-      />
+      <input id="fileInput" type="file" hidden accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip" />
+      <button id="attachBtn" class="icon-btn" type="button" title="Lampirkan file atau media">Lampirkan</button>
+      <input id="msgInput" type="text" maxlength="1000" placeholder="Tulis pesan lalu tekan Enter..." />
       <button id="sendBtn" class="primary" type="button">Kirim</button>
     </footer>
   </main>
 
   <script>
     const DEFAULT_WS_URL = 'wss://app-lizt-production.up.railway.app';
+    const MAX_DIRECT_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
+    const RTC_CONFIG = {
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    };
+
     const STORAGE_WS_KEY = 'ruangchat_ws_url';
     const STORAGE_SENDER_KEY = 'ruangchat_sender';
     const STORAGE_AUTOCONNECT_KEY = 'ruangchat_autoconnect';
@@ -411,6 +590,7 @@
 
     const rooms = ['umum', 'tim-kerja', 'bantuan'];
     let currentRoom = 'umum';
+    let myPeerId = null;
     let ws = null;
     let isWsConnected = false;
     let manualDisconnect = false;
@@ -418,13 +598,24 @@
     let reconnectAttempt = 0;
     let presenceCounts = {};
     let activeReply = null;
+    let pendingAttachment = null;
     let typingTimer = null;
     let lastTypingSent = false;
+
+    // WebRTC state
+    let pc = null;
+    let localStream = null;
+    let incomingCall = null;
+    let activeCallMode = 'audio';
+    let callPeerId = null;
+    let micEnabled = true;
+    let camEnabled = true;
 
     const roomMessages = new Map();
     const roomTypers = new Map();
 
     const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
     const senderInput = document.getElementById('senderInput');
     const roomListEl = document.getElementById('roomList');
     const roomTitleEl = document.getElementById('roomTitle');
@@ -438,13 +629,46 @@
     const replyBannerEl = document.getElementById('replyBanner');
     const replyBannerTextEl = document.getElementById('replyBannerText');
     const cancelReplyBtn = document.getElementById('cancelReplyBtn');
+    const fileBannerEl = document.getElementById('fileBanner');
+    const fileBannerTextEl = document.getElementById('fileBannerText');
+    const cancelFileBtn = document.getElementById('cancelFileBtn');
+    const fileInput = document.getElementById('fileInput');
+    const attachBtn = document.getElementById('attachBtn');
     const msgInput = document.getElementById('msgInput');
     const sendBtn = document.getElementById('sendBtn');
     const clearRoomBtn = document.getElementById('clearRoomBtn');
     const exportTxtBtn = document.getElementById('exportTxtBtn');
     const exportJsonBtn = document.getElementById('exportJsonBtn');
 
+    const callBarEl = document.getElementById('callBar');
+    const callStatusTitleEl = document.getElementById('callStatusTitle');
+    const callStatusSubEl = document.getElementById('callStatusSub');
+    const audioCallBtn = document.getElementById('audioCallBtn');
+    const videoCallBtn = document.getElementById('videoCallBtn');
+    const acceptCallBtn = document.getElementById('acceptCallBtn');
+    const rejectCallBtn = document.getElementById('rejectCallBtn');
+    const toggleMicBtn = document.getElementById('toggleMicBtn');
+    const toggleCamBtn = document.getElementById('toggleCamBtn');
+    const hangupBtn = document.getElementById('hangupBtn');
+    const localVideoEl = document.getElementById('localVideo');
+    const remoteVideoEl = document.getElementById('remoteVideo');
+
     const bc = 'BroadcastChannel' in window ? new BroadcastChannel('ruangchat_local') : null;
+
+    function formatBytes(bytes) {
+      if (!bytes) return '0 B';
+      const units = ['B', 'KB', 'MB'];
+      const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+      return `${(bytes / 1024 ** i).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
 
     function loadLocalHistory(room) {
       try {
@@ -458,14 +682,19 @@
 
     function saveLocalHistory(room, list) {
       try {
-        localStorage.setItem(STORAGE_HISTORY_PREFIX + room, JSON.stringify(list.slice(-100)));
+        // Hindari kuota localStorage penuh karena base64 media
+        const compact = list.slice(-40).map((m) => {
+          if (m.attachment && m.attachment.dataUrl && m.attachment.dataUrl.length > 450_000) {
+            return { ...m, attachment: { ...m.attachment, dataUrl: null, omittedInCache: true } };
+          }
+          return m;
+        });
+        localStorage.setItem(STORAGE_HISTORY_PREFIX + room, JSON.stringify(compact));
       } catch {}
     }
 
     function getMessages(room) {
-      if (!roomMessages.has(room)) {
-        roomMessages.set(room, loadLocalHistory(room));
-      }
+      if (!roomMessages.has(room)) roomMessages.set(room, loadLocalHistory(room));
       return roomMessages.get(room);
     }
 
@@ -479,11 +708,8 @@
       const room = msg.room || currentRoom;
       const list = getMessages(room);
       const idx = list.findIndex((m) => m.id === msg.id);
-      if (idx >= 0) {
-        list[idx] = { ...list[idx], ...msg };
-      } else {
-        list.push(msg);
-      }
+      if (idx >= 0) list[idx] = { ...list[idx], ...msg };
+      else list.push(msg);
       setRoomMessages(room, list);
       if (room === currentRoom) renderMessages();
     }
@@ -500,74 +726,10 @@
       }
     }
 
-    function setReplyTarget(msg) {
-      activeReply = {
-        id: msg.id,
-        sender: msg.sender || 'Pengguna',
-        text: String(msg.text || '').slice(0, 160),
-      };
-      replyBannerTextEl.innerHTML = `Membalas <strong>${escapeHtml(activeReply.sender)}</strong>: ${escapeHtml(activeReply.text)}`;
-      replyBannerEl.classList.add('active');
-      msgInput.focus();
-    }
-
-    function clearReplyTarget() {
-      activeReply = null;
-      replyBannerTextEl.textContent = '';
-      replyBannerEl.classList.remove('active');
-    }
-
-    function handleTypingEvent(room, sender, isTyping) {
-      if (!roomTypers.has(room)) {
-        roomTypers.set(room, new Map());
-      }
-      const typers = roomTypers.get(room);
-      const existingTimer = typers.get(sender);
-      if (existingTimer) {
-        clearTimeout(existingTimer);
-        typers.delete(sender);
-      }
-
-      if (isTyping) {
-        const timer = setTimeout(() => {
-          typers.delete(sender);
-          if (room === currentRoom) renderTypingBar();
-        }, 3000);
-        typers.set(sender, timer);
-      }
-
-      if (room === currentRoom) renderTypingBar();
-    }
-
-    function renderTypingBar() {
-      const typers = roomTypers.get(currentRoom);
-      const names = typers ? Array.from(typers.keys()) : [];
-      if (!names.length) {
-        typingBarEl.textContent = '';
-        return;
-      }
-      typingBarEl.textContent =
-        names.length === 1
-          ? `${names[0]} sedang mengetik...`
-          : `${names.slice(0, 2).join(', ')} sedang mengetik...`;
-    }
-
-    function sendTypingState(isTyping) {
-      if (lastTypingSent === isTyping && !isTyping) return;
-      lastTypingSent = isTyping;
-      const sender = (senderInput.value || 'Pengguna').trim() || 'Pengguna';
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'typing', room: currentRoom, sender, isTyping }));
-      } else if (bc) {
-        bc.postMessage({ type: 'typing', room: currentRoom, sender, isTyping });
-      }
-    }
-
     function formatTime(iso) {
       if (!iso) return '';
       const d = new Date(iso);
-      if (Number.isNaN(d.getTime())) return '';
-      return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
     }
 
     function renderRooms() {
@@ -583,27 +745,64 @@
       }
     }
 
+    function renderAttachment(att) {
+      if (!att) return null;
+      const box = document.createElement('div');
+      box.className = 'attachment-box';
+
+      if (att.dataUrl) {
+        if (att.mime.startsWith('image/')) {
+          const img = document.createElement('img');
+          img.src = att.dataUrl;
+          img.alt = att.name;
+          box.appendChild(img);
+        } else if (att.mime.startsWith('video/')) {
+          const vid = document.createElement('video');
+          vid.src = att.dataUrl;
+          vid.controls = true;
+          box.appendChild(vid);
+        } else if (att.mime.startsWith('audio/')) {
+          const aud = document.createElement('audio');
+          aud.src = att.dataUrl;
+          aud.controls = true;
+          box.appendChild(aud);
+        }
+
+        const link = document.createElement('a');
+        link.className = 'attachment-link';
+        link.href = att.dataUrl;
+        link.download = att.name || 'lampiran';
+        link.innerHTML = `<span>${escapeHtml(att.name)} (${formatBytes(att.size)})</span><span>Unduh</span>`;
+        box.appendChild(link);
+      } else {
+        const note = document.createElement('div');
+        note.className = 'attachment-link';
+        note.textContent = `${att.name} (${formatBytes(att.size)}) — muat ulang dari server jika masih tersedia`;
+        box.appendChild(note);
+      }
+
+      return box;
+    }
+
     function renderMessages() {
       const me = (senderInput.value || 'Pengguna').trim();
       const query = (searchInput.value || '').trim().toLowerCase();
       const list = getMessages(currentRoom).filter((m) => {
         if (!query) return true;
-        const hay = `${m.sender || ''} ${m.text || ''} ${m.replyTo?.text || ''}`.toLowerCase();
+        const hay = `${m.sender || ''} ${m.text || ''} ${m.attachment?.name || ''} ${m.replyTo?.text || ''}`.toLowerCase();
         return hay.includes(query);
       });
 
       messagesEl.innerHTML = '';
-
       for (const m of list) {
         const div = document.createElement('div');
-        const isMine = m.sender === me;
-        div.className = 'msg' + (isMine ? ' mine' : '');
+        div.className = 'msg' + (m.sender === me ? ' mine' : '');
 
         if (m.replyTo && m.replyTo.text) {
-          const quote = document.createElement('div');
-          quote.className = 'reply-quote';
-          quote.innerHTML = `<strong>${escapeHtml(m.replyTo.sender || 'Pengguna')}</strong>: ${escapeHtml(m.replyTo.text)}`;
-          div.appendChild(quote);
+          const q = document.createElement('div');
+          q.className = 'reply-quote';
+          q.innerHTML = `<strong>${escapeHtml(m.replyTo.sender || 'Pengguna')}</strong>: ${escapeHtml(m.replyTo.text)}`;
+          div.appendChild(q);
         }
 
         const meta = document.createElement('div');
@@ -614,17 +813,26 @@
         replyBtn.type = 'button';
         replyBtn.className = 'reply-btn';
         replyBtn.textContent = 'Balas';
-        replyBtn.addEventListener('click', () => setReplyTarget(m));
+        replyBtn.addEventListener('click', () => {
+          activeReply = { id: m.id, sender: m.sender || 'Pengguna', text: String(m.text || m.attachment?.name || '').slice(0, 160) };
+          replyBannerTextEl.innerHTML = `Membalas <strong>${escapeHtml(activeReply.sender)}</strong>: ${escapeHtml(activeReply.text)}`;
+          replyBannerEl.classList.add('active');
+          msgInput.focus();
+        });
         meta.appendChild(replyBtn);
-
-        const text = document.createElement('div');
-        text.className = 'msg-text';
-        text.textContent = m.text || '';
-
         div.appendChild(meta);
-        div.appendChild(text);
 
-        if (isMine) {
+        if (m.text) {
+          const text = document.createElement('div');
+          text.className = 'msg-text';
+          text.textContent = m.text;
+          div.appendChild(text);
+        }
+
+        const attEl = renderAttachment(m.attachment);
+        if (attEl) div.appendChild(attEl);
+
+        if (m.sender === me) {
           const status = document.createElement('div');
           status.className = 'msg-status';
           status.textContent = m.status === 'delivered' ? 'Terkirim' : 'Mengirim...';
@@ -638,31 +846,53 @@
       renderTypingBar();
     }
 
-    function escapeHtml(str) {
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+    function handleTypingEvent(room, sender, isTyping) {
+      if (!roomTypers.has(room)) roomTypers.set(room, new Map());
+      const typers = roomTypers.get(room);
+      if (typers.has(sender)) {
+        clearTimeout(typers.get(sender));
+        typers.delete(sender);
+      }
+      if (isTyping) {
+        typers.set(sender, setTimeout(() => {
+          typers.delete(sender);
+          if (room === currentRoom) renderTypingBar();
+        }, 3000));
+      }
+      if (room === currentRoom) renderTypingBar();
+    }
+
+    function renderTypingBar() {
+      const typers = roomTypers.get(currentRoom);
+      const names = typers ? Array.from(typers.keys()) : [];
+      typingBarEl.textContent = !names.length
+        ? ''
+        : names.length === 1
+          ? `${names[0]} sedang mengetik...`
+          : `${names.slice(0, 2).join(', ')} sedang mengetik...`;
+    }
+
+    function sendTypingState(isTyping) {
+      if (lastTypingSent === isTyping && !isTyping) return;
+      lastTypingSent = isTyping;
+      const sender = (senderInput.value || 'Pengguna').trim() || 'Pengguna';
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'typing', room: currentRoom, sender, isTyping }));
+      } else if (bc) {
+        bc.postMessage({ type: 'typing', room: currentRoom, sender, isTyping });
+      }
     }
 
     function setConnectionUi(connected, labelText = '') {
       isWsConnected = connected;
       statusDot.classList.toggle('offline', !connected);
-      statusDot.title = connected ? 'Terhubung WS' : 'Mode Lokal';
-      modeLabelEl.textContent =
-        labelText ||
-        (connected
-          ? `Terhubung ke ${wsUrlInput.value}`
-          : 'Mode Lokal (BroadcastChannel + localStorage)');
+      statusText.textContent = connected ? 'Online' : 'Lokal';
+      modeLabelEl.textContent = labelText || (connected ? `Terhubung ke ${wsUrlInput.value}` : 'Mode Lokal (BroadcastChannel + localStorage)');
       connectBtn.textContent = connected ? 'Putuskan WS' : 'Hubungkan WS';
     }
 
     function clearReconnectTimer() {
-      if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-      }
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     }
 
     function scheduleReconnect(wsUrl) {
@@ -671,16 +901,16 @@
       reconnectAttempt += 1;
       const delay = Math.min(1000 * 2 ** (reconnectAttempt - 1), 15000);
       setConnectionUi(false, `Koneksi terputus — mencoba ulang dalam ${Math.round(delay / 1000)} dtk...`);
-      reconnectTimer = setTimeout(() => {
-        if (!manualDisconnect) connectWs(true);
-      }, delay);
+      reconnectTimer = setTimeout(() => { if (!manualDisconnect) connectWs(true); }, delay);
     }
 
     function selectRoom(room) {
       if (lastTypingSent) sendTypingState(false);
+      hangupCall(true);
       currentRoom = room;
       roomTitleEl.textContent = `# ${room}`;
-      clearReplyTarget();
+      activeReply = null;
+      replyBannerEl.classList.remove('active');
       renderRooms();
       renderMessages();
 
@@ -690,10 +920,153 @@
       }
     }
 
+    // WebRTC Calls
+    async function ensureLocalMedia(mode) {
+      if (localStream) {
+        const hasVideo = localStream.getVideoTracks().length > 0;
+        if (mode === 'video' && !hasVideo) {
+          localStream.getTracks().forEach((t) => t.stop());
+          localStream = null;
+        } else {
+          return localStream;
+        }
+      }
+      localStream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: mode === 'video' ? { facingMode: 'user' } : false,
+      });
+      localVideoEl.srcObject = localStream;
+      micEnabled = true;
+      camEnabled = mode === 'video';
+      toggleMicBtn.textContent = 'Mute Mic';
+      toggleCamBtn.textContent = camEnabled ? 'Matikan Kamera' : 'Kamera Off';
+      toggleCamBtn.disabled = mode !== 'video';
+      return localStream;
+    }
+
+    function createPeerConnection(targetPeerId) {
+      if (pc) pc.close();
+      pc = new RTCPeerConnection(RTC_CONFIG);
+      callPeerId = targetPeerId;
+
+      if (localStream) {
+        localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
+      }
+
+      pc.ontrack = (event) => {
+        remoteVideoEl.srcObject = event.streams[0];
+        callStatusSubEl.textContent = 'Terhubung peer-to-peer';
+      };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: 'call_ice',
+            room: currentRoom,
+            targetPeerId,
+            candidate: event.candidate,
+          }));
+        }
+      };
+      return pc;
+    }
+
+    async function startCall(mode) {
+      if (!isWsConnected) {
+        modeLabelEl.textContent = 'Hubungkan WS dulu untuk memulai panggilan.';
+        return;
+      }
+      activeCallMode = mode;
+      try {
+        await ensureLocalMedia(mode);
+        const sender = (senderInput.value || 'Pengguna').trim() || 'Pengguna';
+        callBarEl.classList.add('active');
+        acceptCallBtn.style.display = 'none';
+        rejectCallBtn.style.display = 'none';
+        callStatusTitleEl.textContent = mode === 'video' ? 'Video Call keluar' : 'Voice Call keluar';
+        callStatusSubEl.textContent = 'Memanggil anggota di room...';
+
+        const conn = createPeerConnection(null);
+        const offer = await conn.createOffer();
+        await conn.setLocalDescription(offer);
+
+        ws.send(JSON.stringify({
+          type: 'call_offer',
+          room: currentRoom,
+          fromSender: sender,
+          mode,
+          sdp: offer,
+        }));
+      } catch (err) {
+        callStatusTitleEl.textContent = 'Gagal akses kamera/mikrofon';
+        callStatusSubEl.textContent = err.message || 'Izin perangkat ditolak';
+        callBarEl.classList.add('active');
+      }
+    }
+
+    async function acceptIncomingCall() {
+      if (!incomingCall) return;
+      const offerData = incomingCall;
+      incomingCall = null;
+      acceptCallBtn.style.display = 'none';
+      rejectCallBtn.style.display = 'none';
+      activeCallMode = offerData.mode;
+
+      try {
+        await ensureLocalMedia(offerData.mode);
+        const sender = (senderInput.value || 'Pengguna').trim() || 'Pengguna';
+        const conn = createPeerConnection(offerData.fromPeerId);
+        await conn.setRemoteDescription(new RTCSessionDescription(offerData.sdp));
+        const answer = await conn.createAnswer();
+        await conn.setLocalDescription(answer);
+
+        callStatusTitleEl.textContent = offerData.mode === 'video' ? 'Video Call aktif' : 'Voice Call aktif';
+        callStatusSubEl.textContent = `Bersama ${offerData.fromSender}`;
+
+        ws.send(JSON.stringify({
+          type: 'call_answer',
+          room: currentRoom,
+          fromSender: sender,
+          targetPeerId: offerData.fromPeerId,
+          sdp: answer,
+        }));
+      } catch (err) {
+        callStatusSubEl.textContent = `Gagal menjawab: ${err.message}`;
+      }
+    }
+
+    function rejectIncomingCall() {
+      if (incomingCall && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'call_reject',
+          room: currentRoom,
+          targetPeerId: incomingCall.fromPeerId,
+        }));
+      }
+      incomingCall = null;
+      hangupCall(true);
+    }
+
+    function hangupCall(silent = false) {
+      if (!silent && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'call_hangup', room: currentRoom, targetPeerId: callPeerId }));
+      }
+      if (pc) { pc.close(); pc = null; }
+      if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
+      localVideoEl.srcObject = null;
+      remoteVideoEl.srcObject = null;
+      callPeerId = null;
+      incomingCall = null;
+      acceptCallBtn.style.display = 'none';
+      rejectCallBtn.style.display = 'none';
+      callBarEl.classList.remove('active');
+    }
+
     function connectWs(isAutoRetry = false) {
       if (!isAutoRetry && ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
         manualDisconnect = true;
         clearReconnectTimer();
+        hangupCall(true);
         ws.close();
         return;
       }
@@ -722,18 +1095,13 @@
         socket.send(JSON.stringify({ type: 'join', room: currentRoom, sender }));
       });
 
-      socket.addEventListener('message', (event) => {
+      socket.addEventListener('message', async (event) => {
         let data;
-        try {
-          data = JSON.parse(event.data);
-        } catch {
-          return;
-        }
+        try { data = JSON.parse(event.data); } catch { return; }
 
         if (data.type === 'init') {
-          if (Array.isArray(data.rooms) && data.rooms.length) {
-            rooms.splice(0, rooms.length, ...data.rooms);
-          }
+          myPeerId = data.peerId || null;
+          if (Array.isArray(data.rooms) && data.rooms.length) rooms.splice(0, rooms.length, ...data.rooms);
           if (data.room && Array.isArray(data.messages)) {
             setRoomMessages(data.room, data.messages.map((m) => ({ ...m, status: 'delivered' })));
           }
@@ -745,10 +1113,7 @@
             if (data.room === currentRoom) renderMessages();
           }
         } else if (data.type === 'history_cleared') {
-          if (data.room) {
-            setRoomMessages(data.room, []);
-            if (data.room === currentRoom) renderMessages();
-          }
+          if (data.room) { setRoomMessages(data.room, []); if (data.room === currentRoom) renderMessages(); }
         } else if (data.type === 'presence' && data.counts) {
           presenceCounts = data.counts;
           renderRooms();
@@ -760,36 +1125,51 @@
           updateAck(data.id, data.status || 'delivered');
         } else if (data.type === 'error' && data.message) {
           setConnectionUi(isWsConnected, data.message);
+        } else if (data.type === 'call_offer') {
+          incomingCall = data;
+          callBarEl.classList.add('active');
+          callStatusTitleEl.textContent = `${data.mode === 'video' ? 'Video Call' : 'Voice Call'} masuk`;
+          callStatusSubEl.textContent = `Dari ${data.fromSender}`;
+          acceptCallBtn.style.display = 'inline-flex';
+          rejectCallBtn.style.display = 'inline-flex';
+        } else if (data.type === 'call_answer' && pc && data.sdp) {
+          await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+          callStatusTitleEl.textContent = activeCallMode === 'video' ? 'Video Call aktif' : 'Voice Call aktif';
+          callStatusSubEl.textContent = `Terhubung dengan ${data.fromSender}`;
+        } else if (data.type === 'call_ice' && pc && data.candidate) {
+          try { await pc.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch {}
+        } else if (data.type === 'call_reject') {
+          callStatusSubEl.textContent = 'Panggilan ditolak';
+          setTimeout(() => hangupCall(true), 1200);
+        } else if (data.type === 'call_hangup') {
+          hangupCall(true);
         }
       });
 
       socket.addEventListener('close', () => {
         if (ws === socket) {
           ws = null;
-          if (manualDisconnect) {
-            setConnectionUi(false);
-          } else {
-            scheduleReconnect(wsUrl);
-          }
+          hangupCall(true);
+          if (manualDisconnect) setConnectionUi(false);
+          else scheduleReconnect(wsUrl);
         }
       });
 
       socket.addEventListener('error', () => {
-        if (ws === socket && !manualDisconnect) {
-          setConnectionUi(false, `Gagal terhubung ke ${wsUrl}`);
-        }
+        if (ws === socket && !manualDisconnect) setConnectionUi(false, `Gagal terhubung ke ${wsUrl}`);
       });
     }
 
     function sendMessage() {
       const text = (msgInput.value || '').trim();
-      if (!text) return;
+      if (!text && !pendingAttachment) return;
 
       const sender = (senderInput.value || 'Pengguna').trim() || 'Pengguna';
       localStorage.setItem(STORAGE_SENDER_KEY, sender);
 
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const replyTo = activeReply ? { ...activeReply } : null;
+      const attachment = pendingAttachment ? { ...pendingAttachment } : null;
 
       const msg = {
         type: 'chat',
@@ -797,6 +1177,7 @@
         room: currentRoom,
         sender,
         text,
+        attachment,
         replyTo,
         ts: new Date().toISOString(),
         status: isWsConnected ? 'sending' : 'delivered',
@@ -804,12 +1185,16 @@
 
       upsertMessage(msg);
       msgInput.value = '';
-      clearReplyTarget();
+      activeReply = null;
+      pendingAttachment = null;
+      fileInput.value = '';
+      replyBannerEl.classList.remove('active');
+      fileBannerEl.classList.remove('active');
       clearTimeout(typingTimer);
       sendTypingState(false);
 
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'chat', id, room: currentRoom, sender, text, replyTo }));
+        ws.send(JSON.stringify({ type: 'chat', id, room: currentRoom, sender, text, attachment, replyTo }));
       } else if (bc) {
         bc.postMessage({ type: 'chat', payload: msg });
       }
@@ -831,38 +1216,24 @@
       const list = getMessages(currentRoom);
       const stamp = new Date().toISOString().slice(0, 10);
       if (format === 'json') {
-        downloadFile(
-          `ruangchat-${currentRoom}-${stamp}.json`,
-          JSON.stringify({ room: currentRoom, exportedAt: new Date().toISOString(), messages: list }, null, 2),
-          'application/json'
-        );
+        downloadFile(`ruangchat-${currentRoom}-${stamp}.json`, JSON.stringify({ room: currentRoom, messages: list }, null, 2), 'application/json');
         return;
       }
-
       const lines = list.map((m) => {
-        const time = formatTime(m.ts);
-        const prefix = m.replyTo ? ` (balas ${m.replyTo.sender}: "${m.replyTo.text}")` : '';
-        return `[${time}] ${m.sender || 'Pengguna'}${prefix}: ${m.text || ''}`;
+        const fileNote = m.attachment ? ` [File: ${m.attachment.name}]` : '';
+        const replyNote = m.replyTo ? ` (balas ${m.replyTo.sender}: "${m.replyTo.text}")` : '';
+        return `[${formatTime(m.ts)}] ${m.sender || 'Pengguna'}${replyNote}: ${m.text || ''}${fileNote}`;
       });
-      downloadFile(
-        `ruangchat-${currentRoom}-${stamp}.txt`,
-        lines.join('\n'),
-        'text/plain;charset=utf-8'
-      );
+      downloadFile(`ruangchat-${currentRoom}-${stamp}.txt`, lines.join('\n'), 'text/plain;charset=utf-8');
     }
 
     if (bc) {
       bc.addEventListener('message', (event) => {
-        const data = event.data;
-        if (!data) return;
-        if (data.type === 'chat' && data.payload) {
-          upsertMessage(data.payload);
-        } else if (data.type === 'typing') {
-          handleTypingEvent(data.room || currentRoom, data.sender || 'Pengguna', Boolean(data.isTyping));
-        } else if (data.type === 'clear' && data.room) {
-          setRoomMessages(data.room, []);
-          if (data.room === currentRoom) renderMessages();
-        }
+        const d = event.data;
+        if (!d) return;
+        if (d.type === 'chat' && d.payload) upsertMessage(d.payload);
+        else if (d.type === 'typing') handleTypingEvent(d.room || currentRoom, d.sender || 'Pengguna', Boolean(d.isTyping));
+        else if (d.type === 'clear' && d.room) { setRoomMessages(d.room, []); if (d.room === currentRoom) renderMessages(); }
       });
     }
 
@@ -874,49 +1245,92 @@
       localStorage.setItem(STORAGE_SENDER_KEY, (senderInput.value || 'Pengguna').trim());
       renderMessages();
     });
-
     autoConnectToggle.addEventListener('change', () => {
       localStorage.setItem(STORAGE_AUTOCONNECT_KEY, String(autoConnectToggle.checked));
     });
-
     searchInput.addEventListener('input', renderMessages);
+
+    attachBtn.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      if (file.size > MAX_DIRECT_FILE_BYTES) {
+        fileBannerTextEl.textContent = `File terlalu besar (maks ${formatBytes(MAX_DIRECT_FILE_BYTES)}).`;
+        fileBannerEl.classList.add('active');
+        fileInput.value = '';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        pendingAttachment = {
+          name: file.name,
+          mime: file.type || 'application/octet-stream',
+          size: file.size,
+          dataUrl: String(reader.result || ''),
+        };
+        fileBannerTextEl.innerHTML = `Lampiran: <strong>${escapeHtml(file.name)}</strong> (${formatBytes(file.size)})`;
+        fileBannerEl.classList.add('active');
+      };
+      reader.readAsDataURL(file);
+    });
+
+    cancelFileBtn.addEventListener('click', () => {
+      pendingAttachment = null;
+      fileInput.value = '';
+      fileBannerEl.classList.remove('active');
+    });
+
+    cancelReplyBtn.addEventListener('click', () => {
+      activeReply = null;
+      replyBannerEl.classList.remove('active');
+    });
 
     msgInput.addEventListener('input', () => {
       const hasText = msgInput.value.trim().length > 0;
       sendTypingState(hasText);
       clearTimeout(typingTimer);
-      if (hasText) {
-        typingTimer = setTimeout(() => sendTypingState(false), 1800);
-      }
+      if (hasText) typingTimer = setTimeout(() => sendTypingState(false), 1800);
     });
 
-    cancelReplyBtn.addEventListener('click', clearReplyTarget);
+    audioCallBtn.addEventListener('click', () => startCall('audio'));
+    videoCallBtn.addEventListener('click', () => startCall('video'));
+    acceptCallBtn.addEventListener('click', acceptIncomingCall);
+    rejectCallBtn.addEventListener('click', rejectIncomingCall);
+    hangupBtn.addEventListener('click', () => hangupCall(false));
+
+    toggleMicBtn.addEventListener('click', () => {
+      if (!localStream) return;
+      micEnabled = !micEnabled;
+      localStream.getAudioTracks().forEach((t) => (t.enabled = micEnabled));
+      toggleMicBtn.textContent = micEnabled ? 'Mute Mic' : 'Unmute Mic';
+    });
+
+    toggleCamBtn.addEventListener('click', () => {
+      if (!localStream) return;
+      const vTracks = localStream.getVideoTracks();
+      if (!vTracks.length) return;
+      camEnabled = !camEnabled;
+      vTracks.forEach((t) => (t.enabled = camEnabled));
+      toggleCamBtn.textContent = camEnabled ? 'Matikan Kamera' : 'Nyalakan Kamera';
+    });
+
     connectBtn.addEventListener('click', () => connectWs(false));
     sendBtn.addEventListener('click', sendMessage);
-    msgInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') sendMessage();
-    });
-
+    msgInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMessage(); });
     exportTxtBtn.addEventListener('click', () => exportRoom('txt'));
     exportJsonBtn.addEventListener('click', () => exportRoom('json'));
-
     clearRoomBtn.addEventListener('click', () => {
       setRoomMessages(currentRoom, []);
-      clearReplyTarget();
+      activeReply = null;
+      replyBannerEl.classList.remove('active');
       renderMessages();
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'clear_history', room: currentRoom }));
-      } else if (bc) {
-        bc.postMessage({ type: 'clear', room: currentRoom });
-      }
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'clear_history', room: currentRoom }));
+      else if (bc) bc.postMessage({ type: 'clear', room: currentRoom });
     });
 
     renderRooms();
     renderMessages();
-
-    if (autoConnectToggle.checked) {
-      connectWs(false);
-    }
+    if (autoConnectToggle.checked) connectWs(false);
   </script>
 </body>
 </html>
