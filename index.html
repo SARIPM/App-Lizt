@@ -33,7 +33,6 @@
       overflow: hidden;
     }
 
-    /* Sidebar */
     aside {
       background: rgba(15, 22, 36, 0.92);
       backdrop-filter: blur(12px);
@@ -190,7 +189,6 @@
     }
     button.danger:hover { background: rgba(239, 68, 68, 0.28); }
 
-    /* Main */
     main {
       display: flex;
       flex-direction: column;
@@ -263,7 +261,6 @@
     }
     .toggle input { margin: 0; }
 
-    /* Call Overlay */
     .call-bar {
       display: none;
       padding: 14px 20px;
@@ -324,7 +321,6 @@
       flex-wrap: wrap;
     }
 
-    /* Messages */
     .messages {
       flex: 1;
       overflow-y: auto;
@@ -578,15 +574,21 @@
 
   <script>
     const DEFAULT_WS_URL = 'wss://app-lizt-production.up.railway.app';
-    const MAX_DIRECT_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
+    const MAX_DIRECT_FILE_BYTES = 2 * 1024 * 1024;
     const RTC_CONFIG = {
       iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
     };
 
     const STORAGE_WS_KEY = 'ruangchat_ws_url';
     const STORAGE_SENDER_KEY = 'ruangchat_sender';
+    const STORAGE_SENDER_ID_KEY = 'ruangchat_sender_id';
     const STORAGE_AUTOCONNECT_KEY = 'ruangchat_autoconnect';
     const STORAGE_HISTORY_PREFIX = 'ruangchat_history_';
+
+    const mySenderId =
+      localStorage.getItem(STORAGE_SENDER_ID_KEY) ||
+      `usr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    localStorage.setItem(STORAGE_SENDER_ID_KEY, mySenderId);
 
     const rooms = ['umum', 'tim-kerja', 'bantuan'];
     let currentRoom = 'umum';
@@ -602,7 +604,6 @@
     let typingTimer = null;
     let lastTypingSent = false;
 
-    // WebRTC state
     let pc = null;
     let localStream = null;
     let incomingCall = null;
@@ -682,7 +683,6 @@
 
     function saveLocalHistory(room, list) {
       try {
-        // Hindari kuota localStorage penuh karena base64 media
         const compact = list.slice(-40).map((m) => {
           if (m.attachment && m.attachment.dataUrl && m.attachment.dataUrl.length > 450_000) {
             return { ...m, attachment: { ...m.attachment, dataUrl: null, omittedInCache: true } };
@@ -784,6 +784,11 @@
       return box;
     }
 
+    function isMessageMine(msg, currentSenderName) {
+      if (msg.senderId) return msg.senderId === mySenderId;
+      return (msg.sender || '').trim() === currentSenderName;
+    }
+
     function renderMessages() {
       const me = (senderInput.value || 'Pengguna').trim();
       const query = (searchInput.value || '').trim().toLowerCase();
@@ -795,8 +800,9 @@
 
       messagesEl.innerHTML = '';
       for (const m of list) {
+        const mine = isMessageMine(m, me);
         const div = document.createElement('div');
-        div.className = 'msg' + (m.sender === me ? ' mine' : '');
+        div.className = 'msg' + (mine ? ' mine' : '');
 
         if (m.replyTo && m.replyTo.text) {
           const q = document.createElement('div');
@@ -832,7 +838,7 @@
         const attEl = renderAttachment(m.attachment);
         if (attEl) div.appendChild(attEl);
 
-        if (m.sender === me) {
+        if (mine) {
           const status = document.createElement('div');
           status.className = 'msg-status';
           status.textContent = m.status === 'delivered' ? 'Terkirim' : 'Mengirim...';
@@ -920,7 +926,6 @@
       }
     }
 
-    // WebRTC Calls
     async function ensureLocalMedia(mode) {
       if (localStream) {
         const hasVideo = localStream.getVideoTracks().length > 0;
@@ -955,6 +960,7 @@
 
       pc.ontrack = (event) => {
         remoteVideoEl.srcObject = event.streams[0];
+        remoteVideoEl.play?.().catch(() => {});
         callStatusSubEl.textContent = 'Terhubung peer-to-peer';
       };
 
@@ -1126,6 +1132,14 @@
         } else if (data.type === 'error' && data.message) {
           setConnectionUi(isWsConnected, data.message);
         } else if (data.type === 'call_offer') {
+          if (pc && pc.signalingState !== 'stable') {
+            socket.send(JSON.stringify({
+              type: 'call_reject',
+              room: currentRoom,
+              targetPeerId: data.fromPeerId,
+            }));
+            return;
+          }
           incomingCall = data;
           callBarEl.classList.add('active');
           callStatusTitleEl.textContent = `${data.mode === 'video' ? 'Video Call' : 'Voice Call'} masuk`;
@@ -1175,6 +1189,7 @@
         type: 'chat',
         id,
         room: currentRoom,
+        senderId: mySenderId,
         sender,
         text,
         attachment,
@@ -1194,7 +1209,7 @@
       sendTypingState(false);
 
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'chat', id, room: currentRoom, sender, text, attachment, replyTo }));
+        ws.send(JSON.stringify({ type: 'chat', id, room: currentRoom, senderId: mySenderId, sender, text, attachment, replyTo }));
       } else if (bc) {
         bc.postMessage({ type: 'chat', payload: msg });
       }
@@ -1242,8 +1257,12 @@
     autoConnectToggle.checked = localStorage.getItem(STORAGE_AUTOCONNECT_KEY) === 'true';
 
     senderInput.addEventListener('change', () => {
-      localStorage.setItem(STORAGE_SENDER_KEY, (senderInput.value || 'Pengguna').trim());
+      const sender = (senderInput.value || 'Pengguna').trim() || 'Pengguna';
+      localStorage.setItem(STORAGE_SENDER_KEY, sender);
       renderMessages();
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'join', room: currentRoom, sender }));
+      }
     });
     autoConnectToggle.addEventListener('change', () => {
       localStorage.setItem(STORAGE_AUTOCONNECT_KEY, String(autoConnectToggle.checked));
