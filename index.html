@@ -16,8 +16,6 @@
       --bubble-in: #1f2937;
       --border: #334155;
       --ok: #22c55e;
-      --warn: #eab308;
-      --err: #ef4444;
     }
 
     * {
@@ -153,26 +151,6 @@
     .header-meta {
       font-size: 0.85rem;
       color: var(--muted);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .outbox-badge {
-      font-size: 0.75rem;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: rgba(234, 179, 8, 0.16);
-      color: var(--warn);
-      border: 1px solid rgba(234, 179, 8, 0.4);
-      font-weight: 600;
-    }
-
-    .outbox-badge.failed {
-      background: rgba(239, 68, 68, 0.16);
-      color: #fca5a5;
-      border-color: rgba(239, 68, 68, 0.45);
     }
 
     .ws-bar {
@@ -213,50 +191,13 @@
       align-self: flex-end;
     }
 
-    .msg.me.failed {
-      border: 1px solid var(--err);
-    }
-
     .msg-meta {
       font-size: 0.75rem;
-      opacity: 0.82;
+      opacity: 0.8;
       margin-bottom: 4px;
       display: flex;
       justify-content: space-between;
       gap: 12px;
-    }
-
-    .msg-footer {
-      margin-top: 6px;
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .msg-state {
-      font-size: 0.72rem;
-      opacity: 0.92;
-    }
-
-    .msg-state.failed {
-      color: #fecaca;
-      font-weight: 600;
-    }
-
-    .retry-single-btn {
-      padding: 3px 9px;
-      font-size: 0.72rem;
-      border-radius: 7px;
-      background: rgba(15, 23, 42, 0.45);
-      border: 1px solid rgba(255, 255, 255, 0.35);
-      color: #fff;
-      font-weight: 600;
-    }
-
-    .retry-single-btn:hover {
-      background: rgba(15, 23, 42, 0.75);
     }
 
     form {
@@ -320,8 +261,6 @@
       <div class="rooms" id="roomList"></div>
     </div>
 
-    <button class="secondary" id="flushOutboxBtn" type="button">Kirim ulang antrean</button>
-    <button class="secondary" id="retryFailedBtn" type="button" hidden>Coba ulang gagal</button>
     <button class="secondary" id="clearRoomBtn" type="button">Hapus riwayat room</button>
   </aside>
 
@@ -331,11 +270,7 @@
         <button class="secondary toggle-aside" id="toggleSidebarBtn" type="button">Menu</button>
         <div>
           <div id="roomTitle" style="font-weight:700;"># umum</div>
-          <div class="header-meta">
-            <span id="connStatus">Mode Lokal (BroadcastChannel + localStorage)</span>
-            <span class="outbox-badge" id="outboxBadge" hidden>0 antrean</span>
-            <span class="outbox-badge failed" id="failedBadge" hidden>0 gagal</span>
-          </div>
+          <div class="header-meta" id="connStatus">Mode Lokal (BroadcastChannel + localStorage)</div>
         </div>
       </div>
 
@@ -357,23 +292,9 @@
     const ROOMS = ["umum", "tim-kerja", "bantuan"];
     const STORAGE_KEY = "ruangchat_state_v1";
 
-    const RECONNECT_BASE_MS = 1000;
-    const RECONNECT_MAX_MS = 30000;
-    const ACK_RETRY_MS = 5000;
-    const MAX_ACK_RETRIES = 5;
-
     const state = loadState();
     let channel = null;
     let socket = null;
-
-    let reconnectTimer = null;
-    let reconnectCountdownTimer = null;
-    let reconnectAttempts = 0;
-    let manualDisconnect = false;
-    let isFlushingOutbox = false;
-
-    const inFlightIds = new Set();
-    const ackRetryTimers = new Map();
 
     const el = {
       sidebar: document.getElementById("sidebar"),
@@ -384,35 +305,21 @@
       messages: document.getElementById("messages"),
       chatForm: document.getElementById("chatForm"),
       messageInput: document.getElementById("messageInput"),
-      flushOutboxBtn: document.getElementById("flushOutboxBtn"),
-      retryFailedBtn: document.getElementById("retryFailedBtn"),
       clearRoomBtn: document.getElementById("clearRoomBtn"),
       wsUrlInput: document.getElementById("wsUrlInput"),
       connectWsBtn: document.getElementById("connectWsBtn"),
       connStatus: document.getElementById("connStatus"),
       connDot: document.getElementById("connDot"),
-      outboxBadge: document.getElementById("outboxBadge"),
-      failedBadge: document.getElementById("failedBadge"),
     };
-
-    function normalizeOutboxItem(item) {
-      return {
-        payload: item.payload ? item.payload : item,
-        attempts: typeof item.attempts === "number" ? item.attempts : 0,
-        status: item.status === "failed" ? "failed" : "pending",
-      };
-    }
 
     function loadState() {
       try {
         const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-        const rawOutbox = Array.isArray(raw.outbox) ? raw.outbox : [];
         return {
           username: raw.username || "Pengguna",
           activeRoom: ROOMS.includes(raw.activeRoom) ? raw.activeRoom : "umum",
           wsUrl: raw.wsUrl || "",
           messages: raw.messages || { umum: [], "tim-kerja": [], bantuan: [] },
-          outbox: rawOutbox.map(normalizeOutboxItem),
         };
       } catch {
         return {
@@ -420,27 +327,12 @@
           activeRoom: "umum",
           wsUrl: "",
           messages: { umum: [], "tim-kerja": [], bantuan: [] },
-          outbox: [],
         };
       }
     }
 
     function saveState() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      renderOutboxBadges();
-    }
-
-    function renderOutboxBadges() {
-      const pendingCount = state.outbox.filter((item) => item.status !== "failed").length;
-      const failedCount = state.outbox.filter((item) => item.status === "failed").length;
-
-      el.outboxBadge.hidden = pendingCount === 0;
-      el.outboxBadge.textContent = `${pendingCount} antrean`;
-
-      el.failedBadge.hidden = failedCount === 0;
-      el.failedBadge.textContent = `${failedCount} gagal`;
-
-      el.retryFailedBtn.hidden = failedCount === 0;
     }
 
     function formatTime(ts) {
@@ -448,199 +340,6 @@
         hour: "2-digit",
         minute: "2-digit",
       });
-    }
-
-    function clearReconnectTimers() {
-      if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-      }
-      if (reconnectCountdownTimer) {
-        clearInterval(reconnectCountdownTimer);
-        reconnectCountdownTimer = null;
-      }
-    }
-
-    function clearAckRetryTimers() {
-      for (const timer of ackRetryTimers.values()) {
-        clearTimeout(timer);
-      }
-      ackRetryTimers.clear();
-      inFlightIds.clear();
-    }
-
-    function computeBackoffMs(attempt) {
-      const exp = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(2, Math.max(0, attempt - 1)));
-      const jitter = Math.floor(Math.random() * 400);
-      return exp + jitter;
-    }
-
-    function scheduleReconnect(url) {
-      if (manualDisconnect || !url) return;
-      clearReconnectTimers();
-
-      reconnectAttempts += 1;
-      const delayMs = computeBackoffMs(reconnectAttempts);
-      const targetTime = Date.now() + delayMs;
-
-      const updateCountdownText = () => {
-        const remainingSec = Math.max(0, Math.ceil((targetTime - Date.now()) / 1000));
-        el.connStatus.textContent = `WS terputus — reconnect #${reconnectAttempts} dalam ${remainingSec}d`;
-      };
-
-      el.connDot.style.background = "#eab308";
-      updateCountdownText();
-
-      reconnectCountdownTimer = setInterval(updateCountdownText, 250);
-      reconnectTimer = setTimeout(() => {
-        clearReconnectTimers();
-        if (!manualDisconnect && state.wsUrl === url) {
-          connectWebSocket(url, { fromReconnect: true });
-        }
-      }, delayMs);
-    }
-
-    function sendJoinRoom(room) {
-      if (socket && socket.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify({ type: "join", room }));
-      }
-    }
-
-    function enqueueOutbox(payload) {
-      const exists = state.outbox.some((item) => item.payload.id === payload.id);
-      if (!exists) {
-        state.outbox.push({ payload, attempts: 0, status: "pending" });
-        saveState();
-      }
-    }
-
-    function confirmOutboxAck(id) {
-      if (ackRetryTimers.has(id)) {
-        clearTimeout(ackRetryTimers.get(id));
-        ackRetryTimers.delete(id);
-      }
-      inFlightIds.delete(id);
-
-      const before = state.outbox.length;
-      state.outbox = state.outbox.filter((item) => item.payload.id !== id);
-      if (state.outbox.length !== before) {
-        saveState();
-        renderMessages();
-      }
-    }
-
-    function markOutboxFailed(id) {
-      if (ackRetryTimers.has(id)) {
-        clearTimeout(ackRetryTimers.get(id));
-        ackRetryTimers.delete(id);
-      }
-      inFlightIds.delete(id);
-
-      const target = state.outbox.find((item) => item.payload.id === id);
-      if (target) {
-        target.status = "failed";
-        saveState();
-        renderMessages();
-      }
-    }
-
-    function sendOutboxItemWithAck(entry) {
-      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-      if (entry.status === "failed") return false;
-      if (inFlightIds.has(entry.payload.id)) return true;
-
-      if (entry.attempts >= MAX_ACK_RETRIES) {
-        markOutboxFailed(entry.payload.id);
-        return false;
-      }
-
-      entry.attempts += 1;
-      saveState();
-
-      inFlightIds.add(entry.payload.id);
-      socket.send(JSON.stringify({ type: "chat", payload: entry.payload }));
-
-      const timer = setTimeout(() => {
-        inFlightIds.delete(entry.payload.id);
-        ackRetryTimers.delete(entry.payload.id);
-
-        const current = state.outbox.find((item) => item.payload.id === entry.payload.id);
-        if (!current) return;
-
-        if (current.attempts >= MAX_ACK_RETRIES) {
-          markOutboxFailed(current.payload.id);
-          return;
-        }
-
-        if (socket?.readyState === WebSocket.OPEN) {
-          sendOutboxItemWithAck(current);
-        }
-      }, ACK_RETRY_MS);
-
-      ackRetryTimers.set(entry.payload.id, timer);
-      return true;
-    }
-
-    function flushOutbox() {
-      if (isFlushingOutbox) return;
-      if (!socket || socket.readyState !== WebSocket.OPEN) return;
-
-      const pendingItems = state.outbox.filter((item) => item.status !== "failed");
-      if (!pendingItems.length) return;
-
-      isFlushingOutbox = true;
-      try {
-        for (const entry of pendingItems) {
-          if (socket.readyState !== WebSocket.OPEN) break;
-          sendOutboxItemWithAck(entry);
-        }
-      } finally {
-        isFlushingOutbox = false;
-      }
-    }
-
-    function retrySingleOutbox(id) {
-      const entry = state.outbox.find((item) => item.payload.id === id);
-      if (!entry) return;
-
-      if (ackRetryTimers.has(id)) {
-        clearTimeout(ackRetryTimers.get(id));
-        ackRetryTimers.delete(id);
-      }
-      inFlightIds.delete(id);
-
-      entry.status = "pending";
-      entry.attempts = 0;
-      saveState();
-      renderMessages();
-
-      if (socket && socket.readyState === WebSocket.OPEN) {
-        sendOutboxItemWithAck(entry);
-      } else if (state.wsUrl) {
-        reconnectAttempts = 0;
-        connectWebSocket(state.wsUrl);
-      }
-    }
-
-    function retryFailedOutbox() {
-      let changed = false;
-      for (const entry of state.outbox) {
-        if (entry.status === "failed") {
-          entry.status = "pending";
-          entry.attempts = 0;
-          changed = true;
-        }
-      }
-      if (changed) {
-        saveState();
-        renderMessages();
-      }
-      if (socket && socket.readyState === WebSocket.OPEN) {
-        flushOutbox();
-      } else if (state.wsUrl) {
-        reconnectAttempts = 0;
-        connectWebSocket(state.wsUrl);
-      }
     }
 
     function renderRooms() {
@@ -655,7 +354,6 @@
           saveState();
           renderRooms();
           renderMessages();
-          sendJoinRoom(room);
           el.sidebar.classList.remove("open");
         });
         el.roomList.appendChild(btn);
@@ -665,16 +363,12 @@
     function renderMessages() {
       el.roomTitle.textContent = `# ${state.activeRoom}`;
       const list = state.messages[state.activeRoom] || [];
-      const outboxById = new Map(state.outbox.map((item) => [item.payload.id, item]));
       el.messages.innerHTML = "";
 
       list.forEach((item) => {
         const box = document.createElement("article");
         const isMe = item.sender === state.username && item.clientId === getClientId();
-        const entry = outboxById.get(item.id);
-        const isFailed = Boolean(isMe && entry?.status === "failed");
-
-        box.className = "msg" + (isMe ? " me" : "") + (isFailed ? " failed" : "");
+        box.className = "msg" + (isMe ? " me" : "");
 
         const meta = document.createElement("div");
         meta.className = "msg-meta";
@@ -688,37 +382,6 @@
         text.textContent = item.text;
 
         box.append(meta, text);
-
-        if (isMe && state.wsUrl) {
-          const footer = document.createElement("div");
-          footer.className = "msg-footer";
-
-          const msgState = document.createElement("span");
-          msgState.className = "msg-state" + (isFailed ? " failed" : "");
-
-          if (!entry) {
-            msgState.textContent = "Terkirim";
-            footer.append(msgState);
-          } else if (entry.status === "failed") {
-            msgState.textContent = `Gagal Kirim (${entry.attempts}/${MAX_ACK_RETRIES} ACK)`;
-
-            const retryBtn = document.createElement("button");
-            retryBtn.type = "button";
-            retryBtn.className = "retry-single-btn";
-            retryBtn.dataset.retryId = item.id;
-            retryBtn.textContent = "Ulangi";
-            footer.append(msgState, retryBtn);
-          } else if (inFlightIds.has(item.id)) {
-            msgState.textContent = `Mengirim (${entry.attempts}/${MAX_ACK_RETRIES})...`;
-            footer.append(msgState);
-          } else {
-            msgState.textContent = `Menunggu kirim (${entry.attempts}/${MAX_ACK_RETRIES})`;
-            footer.append(msgState);
-          }
-
-          box.append(footer);
-        }
-
         el.messages.appendChild(box);
       });
 
@@ -739,14 +402,9 @@
       if (!state.messages[room]) state.messages[room] = [];
 
       const exists = state.messages[room].some((m) => m.id === payload.id);
-      if (!exists) {
-        state.messages[room].push(payload);
-      }
+      if (exists) return;
 
-      if (fromRemote && payload.clientId === getClientId()) {
-        confirmOutboxAck(payload.id);
-      }
-
+      state.messages[room].push(payload);
       saveState();
 
       if (room === state.activeRoom) {
@@ -755,11 +413,8 @@
 
       if (!fromRemote) {
         channel?.postMessage(payload);
-        if (state.wsUrl) {
-          enqueueOutbox(payload);
-          renderMessages();
-          const entry = state.outbox.find((item) => item.payload.id === payload.id);
-          if (entry) sendOutboxItemWithAck(entry);
+        if (socket && socket.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ type: "chat", payload }));
         }
       }
     }
@@ -775,122 +430,44 @@
       }
     }
 
-    function connectWebSocket(url, options = {}) {
-      const { fromReconnect = false } = options;
-      clearReconnectTimers();
-      clearAckRetryTimers();
-
-      if (!fromReconnect) {
-        reconnectAttempts = 0;
-      }
-
+    function connectWebSocket(url) {
       if (socket) {
-        manualDisconnect = true;
-        const oldSocket = socket;
+        socket.close();
         socket = null;
-        oldSocket.close();
       }
 
       if (!url) {
-        manualDisconnect = true;
         el.connStatus.textContent = "Mode Lokal (BroadcastChannel + localStorage)";
         el.connDot.style.background = "var(--ok)";
         return;
       }
 
-      manualDisconnect = false;
-
       try {
-        const ws = new WebSocket(url);
-        socket = ws;
-
-        el.connStatus.textContent = fromReconnect
-          ? `Mencoba ulang (#${reconnectAttempts}) ke ${url}...`
-          : `Menghubungkan ke ${url}...`;
+        socket = new WebSocket(url);
+        el.connStatus.textContent = `Menghubungkan ke ${url}...`;
         el.connDot.style.background = "#eab308";
 
-        ws.addEventListener("open", () => {
-          if (socket !== ws) return;
-          reconnectAttempts = 0;
+        socket.addEventListener("open", () => {
           el.connStatus.textContent = `Terhubung: ${url}`;
           el.connDot.style.background = "var(--ok)";
-          sendJoinRoom(state.activeRoom);
-          flushOutbox();
         });
 
-        ws.addEventListener("message", (event) => {
-          if (socket !== ws) return;
-          let data;
-          try {
-            data = JSON.parse(event.data);
-          } catch {
-            return;
-          }
-
-          if (data?.type === "ack" && data.id) {
-            confirmOutboxAck(data.id);
-            return;
-          }
-
-          if (data?.type === "history" && data.rooms) {
-            ROOMS.forEach((room) => {
-              const serverList = Array.isArray(data.rooms[room]) ? data.rooms[room] : [];
-              const localList = state.messages[room] || [];
-              const map = new Map();
-              [...localList, ...serverList].forEach((m) => {
-                if (m?.id) map.set(m.id, m);
-              });
-              state.messages[room] = Array.from(map.values()).sort((a, b) => a.ts - b.ts);
-            });
-            saveState();
-            renderMessages();
-            return;
-          }
-
+        socket.addEventListener("message", (event) => {
+          const data = JSON.parse(event.data);
           if (data?.type === "chat" && data.payload?.id) {
             pushMessage(data.payload, true);
           }
         });
 
-        ws.addEventListener("error", () => {
-          if (socket !== ws) return;
+        socket.addEventListener("close", () => {
+          el.connStatus.textContent = "WS terputus — kembali ke Mode Lokal";
           el.connDot.style.background = "#ef4444";
-        });
-
-        ws.addEventListener("close", () => {
-          if (socket !== ws) return;
-          socket = null;
-          clearAckRetryTimers();
-          renderMessages();
-
-          if (manualDisconnect) {
-            el.connStatus.textContent = "Mode Lokal (BroadcastChannel + localStorage)";
-            el.connDot.style.background = "var(--ok)";
-            return;
-          }
-
-          scheduleReconnect(url);
         });
       } catch {
         el.connStatus.textContent = "URL WS tidak valid";
         el.connDot.style.background = "#ef4444";
-        scheduleReconnect(url);
       }
     }
-
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && !manualDisconnect && state.wsUrl && !socket && reconnectTimer) {
-        clearReconnectTimers();
-        connectWebSocket(state.wsUrl, { fromReconnect: true });
-      }
-    });
-
-    window.addEventListener("online", () => {
-      if (!manualDisconnect && state.wsUrl && !socket) {
-        reconnectAttempts = 0;
-        connectWebSocket(state.wsUrl, { fromReconnect: true });
-      }
-    });
 
     el.usernameInput.value = state.username;
     el.wsUrlInput.value = state.wsUrl;
@@ -904,35 +481,8 @@
       el.sidebar.classList.toggle("open");
     });
 
-    el.messages.addEventListener("click", (event) => {
-      const btn = event.target.closest(".retry-single-btn");
-      if (!btn) return;
-      const retryId = btn.dataset.retryId;
-      if (retryId) retrySingleOutbox(retryId);
-    });
-
-    el.flushOutboxBtn.addEventListener("click", () => {
-      if (socket && socket.readyState === WebSocket.OPEN) {
-        flushOutbox();
-      } else if (state.wsUrl) {
-        reconnectAttempts = 0;
-        connectWebSocket(state.wsUrl);
-      }
-    });
-
-    el.retryFailedBtn.addEventListener("click", retryFailedOutbox);
-
     el.clearRoomBtn.addEventListener("click", () => {
-      const removedIds = new Set((state.messages[state.activeRoom] || []).map((m) => m.id));
-      for (const id of removedIds) {
-        if (ackRetryTimers.has(id)) {
-          clearTimeout(ackRetryTimers.get(id));
-          ackRetryTimers.delete(id);
-        }
-        inFlightIds.delete(id);
-      }
       state.messages[state.activeRoom] = [];
-      state.outbox = state.outbox.filter((item) => !removedIds.has(item.payload.id));
       saveState();
       renderMessages();
     });
@@ -963,7 +513,6 @@
     });
 
     setupBroadcast();
-    renderOutboxBadges();
     renderRooms();
     renderMessages();
     if (state.wsUrl) connectWebSocket(state.wsUrl);
