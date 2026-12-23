@@ -11,12 +11,10 @@ const MAX_TEXT_LENGTH = 2000;
 const app = express();
 app.disable("x-powered-by");
 
-// Health check untuk Railway
 app.get("/health", (_req, res) => {
   res.status(200).json({ ok: true, uptime: process.uptime() });
 });
 
-// Sajikan index.html jika di-host satu domain dengan backend
 app.get("/", (_req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
@@ -24,7 +22,6 @@ app.get("/", (_req, res) => {
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 });
 
-// Riwayat pesan di memori per room (reset jika container restart)
 const history = {
   umum: [],
   "tim-kerja": [],
@@ -53,7 +50,6 @@ wss.on("connection", (ws) => {
     ws.isAlive = true;
   });
 
-  // Kirim riwayat awal ke klien yang baru terhubung
   ws.send(
     JSON.stringify({
       type: "history",
@@ -81,8 +77,13 @@ wss.on("connection", (ws) => {
     if (!text) return;
 
     const room = sanitizeRoom(p.room);
+    const id =
+      typeof p.id === "string" && p.id.trim()
+        ? p.id.trim().slice(0, 80)
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
     const payload = {
-      id: typeof p.id === "string" && p.id.trim() ? p.id.trim().slice(0, 80) : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      id,
       room,
       sender: typeof p.sender === "string" && p.sender.trim() ? p.sender.trim().slice(0, 24) : "Pengguna",
       clientId: typeof p.clientId === "string" ? p.clientId.slice(0, 80) : "",
@@ -91,16 +92,31 @@ wss.on("connection", (ws) => {
     };
 
     ws.room = room;
-    history[room].push(payload);
-    if (history[room].length > MAX_HISTORY_PER_ROOM) {
-      history[room].shift();
+
+    const existing = history[room].some((item) => item.id === payload.id);
+    if (!existing) {
+      history[room].push(payload);
+      if (history[room].length > MAX_HISTORY_PER_ROOM) {
+        history[room].shift();
+      }
+    }
+
+    // Konfirmasi penerimaan ke pengirim sebelum/bersamaan dengan broadcast
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: "ack",
+          id: payload.id,
+          room,
+          ts: Date.now(),
+        })
+      );
     }
 
     broadcastToRoom(room, { type: "chat", payload });
   });
 });
 
-// Heartbeat tiap 30 detik agar koneksi mati dibersihkan
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (!ws.isAlive) {
