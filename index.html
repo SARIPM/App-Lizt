@@ -342,6 +342,12 @@
       });
     }
 
+    function sendJoinRoom(room) {
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "join", room }));
+      }
+    }
+
     function renderRooms() {
       el.roomList.innerHTML = "";
       ROOMS.forEach((room) => {
@@ -354,6 +360,7 @@
           saveState();
           renderRooms();
           renderMessages();
+          sendJoinRoom(room);
           el.sidebar.classList.remove("open");
         });
         el.roomList.appendChild(btn);
@@ -450,10 +457,32 @@
         socket.addEventListener("open", () => {
           el.connStatus.textContent = `Terhubung: ${url}`;
           el.connDot.style.background = "var(--ok)";
+          sendJoinRoom(state.activeRoom);
         });
 
         socket.addEventListener("message", (event) => {
-          const data = JSON.parse(event.data);
+          let data;
+          try {
+            data = JSON.parse(event.data);
+          } catch {
+            return;
+          }
+
+          if (data?.type === "history" && data.rooms) {
+            ROOMS.forEach((room) => {
+              const serverList = Array.isArray(data.rooms[room]) ? data.rooms[room] : [];
+              const localList = state.messages[room] || [];
+              const map = new Map();
+              [...localList, ...serverList].forEach((m) => {
+                if (m?.id) map.set(m.id, m);
+              });
+              state.messages[room] = Array.from(map.values()).sort((a, b) => a.ts - b.ts);
+            });
+            saveState();
+            renderMessages();
+            return;
+          }
+
           if (data?.type === "chat" && data.payload?.id) {
             pushMessage(data.payload, true);
           }
